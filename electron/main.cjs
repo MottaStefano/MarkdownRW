@@ -1,9 +1,10 @@
 // Markdown RW — Electron main process.
-const { app, BrowserWindow, ipcMain, dialog, Menu, shell, nativeTheme, session } = require('electron')
+const { app, BrowserWindow, ipcMain, dialog, Menu, shell, nativeTheme, session, screen } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
 const { execFile } = require('node:child_process')
 const { fixOutlineTitles } = require('./pdf-outline.cjs')
+const { decodeBuffer, encodeText } = require('./encoding.cjs')
 
 const PRELOAD = path.join(__dirname, 'preload.cjs')
 const RENDERER_DIR = path.join(__dirname, '..', 'dist', 'renderer')
@@ -15,6 +16,14 @@ const MD_FILTERS = [
   { name: 'Tutti i file', extensions: ['*'] },
 ]
 const IMAGE_EXT = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif', 'ico']
+const TEXT_FILE = /\.(md|markdown|mdown|mkd|mkdn|mdwn|mdtxt|mdtext|txt|text)$/i
+// Linked files of these types are opened with their default program; any other
+// type (programs, scripts, installers…) is only shown in its folder.
+const SAFE_OPEN_EXT = new Set([
+  'pdf', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif', 'tif', 'tiff', 'txt', 'csv', 'tsv', 'json', 'xml',
+  'yaml', 'yml', 'log', 'docx', 'doc', 'xlsx', 'xls', 'pptx', 'ppt', 'odt', 'ods', 'odp', 'rtf', 'epub', 'mp3', 'mp4',
+  'wav', 'ogg', 'webm', 'mov', 'm4a', 'zip',
+])
 
 app.setAppUserModelId('it.markdownrw.app')
 if (process.env.MDRW_USER_DATA) app.setPath('userData', process.env.MDRW_USER_DATA)
@@ -22,7 +31,8 @@ if (process.env.MDRW_USER_DATA) app.setPath('userData', process.env.MDRW_USER_DA
 // ================================================================ settings
 
 const SETTINGS_FILE = () => path.join(app.getPath('userData'), 'settings.json')
-const MAIN_KEYS = ['recent', 'windowBounds']
+// keys owned by the main process: never overwritten by a window's settings
+const MAIN_KEYS = ['recent', 'windowBounds', 'lastDir']
 let settings = {}
 
 function loadSettings() {
@@ -54,59 +64,7 @@ function addRecent(p) {
   }
 }
 
-// ================================================================ encoding
-
-const CP1252 = {
-  0x20ac: 0x80, 0x201a: 0x82, 0x0192: 0x83, 0x201e: 0x84, 0x2026: 0x85, 0x2020: 0x86, 0x2021: 0x87, 0x02c6: 0x88,
-  0x2030: 0x89, 0x0160: 0x8a, 0x2039: 0x8b, 0x0152: 0x8c, 0x017d: 0x8e, 0x2018: 0x91, 0x2019: 0x92, 0x201c: 0x93,
-  0x201d: 0x94, 0x2022: 0x95, 0x2013: 0x96, 0x2014: 0x97, 0x02dc: 0x98, 0x2122: 0x99, 0x0161: 0x9a, 0x203a: 0x9b,
-  0x0153: 0x9c, 0x017e: 0x9e, 0x0178: 0x9f,
-}
-
-function decodeBuffer(buf) {
-  if (buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf) {
-    return { text: new TextDecoder('utf-8').decode(buf.subarray(3)), bom: true, encoding: 'utf8' }
-  }
-  if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) {
-    return { text: new TextDecoder('utf-16le').decode(buf.subarray(2)), bom: true, encoding: 'utf16le' }
-  }
-  if (buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff) {
-    return { text: new TextDecoder('utf-16be').decode(buf.subarray(2)), bom: true, encoding: 'utf16be' }
-  }
-  try {
-    return { text: new TextDecoder('utf-8', { fatal: true }).decode(buf), bom: false, encoding: 'utf8' }
-  } catch {
-    return { text: new TextDecoder('windows-1252').decode(buf), bom: false, encoding: 'windows-1252' }
-  }
-}
-
-function encodeCp1252(text) {
-  const out = Buffer.alloc(text.length)
-  let n = 0
-  for (const ch of text) {
-    const c = ch.codePointAt(0)
-    if (c < 0x80 || (c >= 0xa0 && c <= 0xff)) out[n++] = c
-    else if (CP1252[c] != null) out[n++] = CP1252[c]
-    else return null
-  }
-  return out.subarray(0, n)
-}
-
-function encodeText(text, encoding, bom) {
-  if (encoding === 'windows-1252') {
-    const b = encodeCp1252(text)
-    if (b) return { buf: b, encoding }
-    return { buf: Buffer.from(text, 'utf8'), encoding: 'utf8', converted: true }
-  }
-  if (encoding === 'utf16le') return { buf: Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')]), encoding }
-  if (encoding === 'utf16be') {
-    const b = Buffer.from(text, 'utf16le')
-    b.swap16()
-    return { buf: Buffer.concat([Buffer.from([0xfe, 0xff]), b]), encoding }
-  }
-  const body = Buffer.from(text, 'utf8')
-  return { buf: bom ? Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), body]) : body, encoding: 'utf8' }
-}
+// ================================================================ files
 
 function friendlyFsError(err, p) {
   const name = p ? `"${path.basename(p)}"` : 'il file'
@@ -131,7 +89,7 @@ async function readDocument(p) {
   if (stat.size > 50 * 1024 * 1024) throw new Error('Il file è troppo grande (oltre 50 MB).')
   const buf = await fs.promises.readFile(p)
   const d = decodeBuffer(buf)
-  return { path: p, name: path.basename(p), text: d.text, bom: d.bom, encoding: d.encoding }
+  return { path: p, name: path.basename(p), text: d.text, bom: d.bom, encoding: d.encoding, invalid: d.invalid }
 }
 
 // ================================================================ recovery of unsaved changes
@@ -189,14 +147,15 @@ async function recoveredPayload(r) {
       doc = { ...doc, name: path.basename(r.path) }
     }
   }
-  return { ...doc, recovered: { text: r.text, eol: r.eol, savedAt: r.savedAt } }
+  return { ...doc, recovered: { id: r.id, text: r.text, eol: r.eol, savedAt: r.savedAt } }
 }
 
+// The recovery file is not deleted here: the reopened window keeps using the
+// same id and removes it only when the changes are saved or discarded.
 async function restoreRecoveries() {
   let n = 0
   for (const r of pendingRecoveries()) {
     createWindow(await recoveredPayload(r))
-    removeRecovery(r.id)
     n++
   }
   return n
@@ -242,8 +201,7 @@ function setDocument(st, doc) {
 function watch(st) {
   if (!st.path) return
   const p = st.path
-  st.watching = p
-  fs.watchFile(p, { interval: 1000 }, async (curr, prev) => {
+  const listener = async (curr, prev) => {
     if (st.watching !== p || st.win.isDestroyed()) return
     if (curr.mtimeMs === prev.mtimeMs && curr.size === prev.size) return
     if (!curr.mtimeMs) return // file deleted or renamed
@@ -257,12 +215,17 @@ function watch(st) {
     } catch {
       /* file temporarily unavailable */
     }
-  })
+  }
+  st.watching = p
+  st.watchListener = listener
+  fs.watchFile(p, { interval: 1000 }, listener)
 }
 
 function unwatch(st) {
-  if (st.watching) fs.unwatchFile(st.watching)
+  // remove only this window's listener: another window may watch the same file
+  if (st.watching && st.watchListener) fs.unwatchFile(st.watching, st.watchListener)
   st.watching = null
+  st.watchListener = null
 }
 
 function loadPage(win, page) {
@@ -289,15 +252,27 @@ function saveBounds(win) {
   saveSettings()
 }
 
+// Saved position only if it is still on one of the attached screens
+// (after undocking a laptop the window could otherwise open off-screen).
+function visiblePosition(b) {
+  if (b.x == null || b.y == null) return null
+  const w = b.width || 1200
+  const visible = screen.getAllDisplays().some(({ workArea: a }) => {
+    return b.x < a.x + a.width - 100 && b.x + w > a.x + 100 && b.y >= a.y - 20 && b.y < a.y + a.height - 100
+  })
+  return visible ? { x: b.x, y: b.y } : null
+}
+
 function createWindow(initial = null) {
   const b = settings.windowBounds || {}
   const others = BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed() && w.isVisible())
   const offset = others.length ? 26 * Math.min(others.length, 8) : 0
+  const pos = visiblePosition(b)
   const win = new BrowserWindow({
     width: b.width || 1200,
     height: b.height || 860,
-    x: b.x != null ? b.x + offset : undefined,
-    y: b.y != null ? b.y + offset : undefined,
+    x: pos ? pos.x + offset : undefined,
+    y: pos ? pos.y + offset : undefined,
     minWidth: 640,
     minHeight: 420,
     show: false,
@@ -328,6 +303,13 @@ function createWindow(initial = null) {
   docs.set(id, st)
   if (initial && initial.path) setDocument(st, initial)
   else if (initial && initial.guide) st.name = 'Guida a Markdown RW.md'
+  if (initial && initial.recovered) {
+    // unsaved changes restored after a crash: closing must ask, and the
+    // recovery copy is kept until the page has stored it again
+    st.dirty = true
+    st.recoveryId = initial.recovered.id || null
+    if (!initial.path && initial.name) st.name = initial.name
+  }
   updateTitle(st)
 
   if (b.maximized && !others.length) win.maximize()
@@ -377,7 +359,10 @@ function createWindow(initial = null) {
     if (details.reason === 'clean-exit' || win.isDestroyed()) return
     const r = readRecovery(st.recoveryId)
     st.initial = r ? await recoveredPayload(r) : st.path ? await readDocument(st.path).catch(() => null) : null
-    st.dirty = false
+    // with a recovery copy the window still holds unsaved changes
+    st.dirty = !!r
+    st.ready = false
+    updateTitle(st)
     loadPage(win, 'index.html')
   })
 
@@ -415,6 +400,11 @@ function reusableWindow() {
   return null
 }
 
+// Paths being opened right now: a double request (double click, two events)
+// must not create two windows for the same file.
+const opening = new Set()
+const openKey = (p) => path.resolve(p).toLowerCase()
+
 async function openFileInNewWindow(p) {
   const existing = windowForPath(p)
   if (existing) {
@@ -422,6 +412,9 @@ async function openFileInNewWindow(p) {
     existing.focus()
     return existing
   }
+  const key = openKey(p)
+  if (opening.has(key)) return null
+  opening.add(key)
   try {
     const doc = await readDocument(p)
     const free = reusableWindow()
@@ -436,6 +429,8 @@ async function openFileInNewWindow(p) {
   } catch (err) {
     dialog.showErrorBox('Impossibile aprire il file', friendlyFsError(err, p))
     return null
+  } finally {
+    opening.delete(key)
   }
 }
 
@@ -614,10 +609,31 @@ function stamp() {
   return `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`
 }
 
+// Writes through a temporary file in the same folder, then replaces the
+// original: a full disk or a crash never leaves a truncated document.
+// If the file cannot be replaced (locked by another program), writes in place.
+async function writeFileSafely(p, buf) {
+  const tmp = path.join(path.dirname(p), `.${path.basename(p)}.${process.pid}.mdrw-tmp`)
+  try {
+    await fs.promises.writeFile(tmp, buf)
+  } catch (err) {
+    if (err.code === 'ENOSPC') throw err
+    await fs.promises.writeFile(p, buf)
+    return
+  }
+  try {
+    await fs.promises.rename(tmp, p)
+  } catch (err) {
+    await fs.promises.rm(tmp, { force: true }).catch(() => {})
+    if (err.code === 'ENOSPC') throw err
+    await fs.promises.writeFile(p, buf)
+  }
+}
+
 async function writeDocument(st, p, payload) {
   const enc = encodeText(payload.text, payload.encoding || st.encoding, payload.bom)
   try {
-    await fs.promises.writeFile(p, enc.buf)
+    await writeFileSafely(p, enc.buf)
   } catch (err) {
     return { ok: false, error: friendlyFsError(err, p) }
   }
@@ -698,18 +714,26 @@ function registerIpc() {
         return { error: friendlyFsError(err, st.path) }
       }
     }
+    // only text documents (or files the user already chose from a dialog)
+    const chosenBefore = (settings.recent || []).some((r) => samePath(r, p))
+    if (!TEXT_FILE.test(p) && !chosenBefore) return { error: 'Si possono aprire solo file Markdown o di testo.' }
     const existing = windowForPath(p)
     if (existing) {
       if (existing.webContents.id !== e.sender.id) existing.focus()
       return null
     }
     if (opts.reuse) {
+      const key = openKey(p)
+      if (opening.has(key)) return null
+      opening.add(key)
       try {
         const doc = await readDocument(p)
         setDocument(st, doc)
         return doc
       } catch (err) {
         return { error: friendlyFsError(err, p) }
+      } finally {
+        opening.delete(key)
       }
     }
     await openFileInNewWindow(p)
@@ -891,17 +915,30 @@ function registerIpc() {
   })
 
   ipcMain.handle('app:open-local', async (e, p) => {
-    if (typeof p !== 'string' || !fs.existsSync(p)) {
-      dialog.showMessageBox(senderWindow(e), { type: 'info', message: 'Il file collegato non esiste.', detail: String(p) })
+    const win = senderWindow(e)
+    if (typeof p !== 'string') return null
+    // network paths (\\server\share) are never opened from a document link
+    if (/^(\\\\|\/\/)/.test(p)) {
+      dialog.showMessageBox(win, { type: 'warning', message: 'Per sicurezza i collegamenti a percorsi di rete non vengono aperti.', detail: p })
       return null
     }
+    let stat = null
+    try {
+      stat = fs.statSync(p)
+    } catch {
+      dialog.showMessageBox(win, { type: 'info', message: 'Il file collegato non esiste.', detail: p })
+      return null
+    }
+    if (stat.isDirectory()) return shell.openPath(p)
     const ext = path.extname(p).slice(1).toLowerCase()
-    const blocked = ['exe', 'bat', 'cmd', 'com', 'msi', 'ps1', 'vbs', 'vbe', 'js', 'jse', 'wsf', 'wsh', 'scr', 'lnk', 'hta', 'cpl', 'msc', 'jar', 'reg', 'pif', 'appref-ms', 'url']
-    if (blocked.includes(ext)) {
-      dialog.showMessageBox(senderWindow(e), { type: 'warning', message: 'Per sicurezza i programmi collegati nel documento non vengono avviati.', detail: p })
-      return null
-    }
-    return shell.openPath(p)
+    if (SAFE_OPEN_EXT.has(ext)) return shell.openPath(p)
+    shell.showItemInFolder(p)
+    dialog.showMessageBox(win, {
+      type: 'info',
+      message: 'Il file collegato è stato mostrato nella sua cartella.',
+      detail: `Per sicurezza Markdown RW non apre direttamente i file di tipo ".${ext || '?'}" collegati nei documenti.\n\n${p}`,
+    })
+    return null
   })
 
   ipcMain.handle('app:show-in-folder', (e) => {

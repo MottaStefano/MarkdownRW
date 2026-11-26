@@ -122,13 +122,14 @@ const web = {
       return {}
     }
   },
-  async setSettings(s) {
+  async setSettings(patch) {
     try {
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify(s))
+      const current = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...current, ...patch }))
     } catch {
       /* ignore */
     }
-    return s
+    return patch
   },
   async openExternal(url) {
     window.open(url, '_blank', 'noopener')

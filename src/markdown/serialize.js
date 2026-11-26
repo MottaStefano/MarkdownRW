@@ -33,7 +33,10 @@ class MdState extends MarkdownSerializerState {
     if (startOfLine) str = str.replace(/^[ \t]+/, '')
     str = super.esc(str, startOfLine)
     if (startOfLine) {
-      str = str.replace(/^(\d{1,9})\)(\s|$)/, '$1\\)$2').replace(/^(=+)\s*$/, '\\$1')
+      str = str
+        .replace(/^(\d{1,9})([.)])(?=[ \t]|$)/, '$1\\$2') // "2024." / "1)" would start a list
+        .replace(/^\+(?=[ \t]|$)/, '\\+') // "+" alone or followed by a tab
+        .replace(/^(=+)\s*$/, '\\$1')
     }
     // inline HTML / autolinks, entities, math delimiters, table pipes
     str = str.replace(/<(?=[A-Za-z/!?])/g, '\\<')
@@ -78,8 +81,10 @@ function autolinkKind(mark, parent, index) {
   const auto = mark.attrs.auto
   // links typed/pasted as plain URLs are written as bare URLs (GitHub autolinks them)
   const bareOk = auto !== 'autolink' && /^(https?:\/\/|mailto:)[^\s<>]*[A-Za-z0-9/#=_-]$/.test(href)
-  if (text === href) return bareOk ? 'bare' : 'angle'
-  if ('mailto:' + text === href) return auto === 'linkify' ? 'bare' : 'angle'
+  // <…> is a valid autolink only for a 2-32 letter scheme and no spaces (not "D:/file.md")
+  const angleOk = /^[a-zA-Z][a-zA-Z0-9+.-]{1,31}:[^\s<>]*$/.test(href)
+  if (text === href) return bareOk ? 'bare' : angleOk ? 'angle' : null
+  if ('mailto:' + text === href && /^[^\s<>@]+@[^\s<>@]+$/.test(text)) return auto === 'linkify' ? 'bare' : 'angle'
   if (auto === 'linkify' && ('http://' + text === href || 'https://' + text === href)) return 'bare'
   return null
 }
@@ -141,7 +146,8 @@ function writeFenced(state, fence, info, text) {
   state.write(fence + info + '\n')
   if (text) {
     state.text(text, false)
-    state.ensureNewLine()
+    // always end the last line: a trailing blank line in the code is kept
+    state.write('\n')
   }
   state.write(fence)
 }
@@ -213,7 +219,8 @@ const nodeSerializers = {
     state.text('![' + (node.attrs.alt || '') + '](' + formatUrl(node.attrs.src) + formatTitle(node.attrs.title) + ')', false)
   },
   hardBreak(state, node, parent, index) {
-    if (state.inTable) {
+    // tables and ATX headings are single-line: use the HTML line break
+    if (state.inTable || parent.type.name === 'heading') {
       state.write(node.attrs.html || '<br>')
       return
     }
@@ -365,6 +372,16 @@ export function serializeFragment(fragment) {
   return pieces.join('\n\n')
 }
 
+// Two lists of the same kind separated only by blank lines are read back as a
+// single list: an empty HTML comment keeps them apart (as in CommonMark).
+function listsWouldMerge(a, b) {
+  if (!a || !b) return false
+  const bulletish = (n) => n.type.name === 'bulletList' || n.type.name === 'taskList'
+  if (bulletish(a) && bulletish(b)) return (a.attrs.bullet || '-') === (b.attrs.bullet || '-')
+  if (a.type.name === 'orderedList' && b.type.name === 'orderedList') return (a.attrs.delimiter || '.') === (b.attrs.delimiter || '.')
+  return false
+}
+
 /**
  * Serializes the whole document. When `meta` (from markdownToDoc) is given,
  * untouched top-level blocks are emitted with their original source.
@@ -404,6 +421,7 @@ export function docToMarkdownWithMap(doc, meta) {
     return n
   }
 
+  let prevNode = null
   doc.forEach((node, _offset, index) => {
     const orig = findOriginal(node, prev)
     const piece = orig >= 0 ? meta.segments[orig].source : serializeBlock(node, doc, index)
@@ -411,13 +429,14 @@ export function docToMarkdownWithMap(doc, meta) {
     let sep
     if (first) sep = orig === 0 ? meta.leading : ''
     else if (orig >= 0 && prev >= 0 && orig === prev + 1) sep = meta.seps[orig]
-    else sep = '\n\n'
+    else sep = listsWouldMerge(prevNode, node) ? '\n\n<!-- -->\n\n' : '\n\n'
     out += sep
     line += countNl(sep)
     blockLines.push({ index, line })
     out += piece
     line += countNl(piece)
     prev = orig
+    prevNode = node
     first = false
   })
   out += preserve ? meta.trailing : out ? '\n' : ''

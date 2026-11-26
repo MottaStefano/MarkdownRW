@@ -11,7 +11,9 @@ export class Outline {
   }
 
   update(headings) {
-    const key = headings.map((x) => x.level + x.text).join('\n')
+    // positions are part of the key: after edits above a heading the
+    // entries must point to the new position
+    const key = headings.map((x) => `${x.level}:${x.pos ?? x.line}:${x.text}`).join('\n')
     if (key === this.lastKey) return
     this.lastKey = key
     this.list.innerHTML = ''

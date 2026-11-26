@@ -88,6 +88,8 @@ export class App {
       saveImage: (file) => this.saveImage(file),
       importImage: (file) => this.importImage(file),
       dropFiles: (files) => this.dropFiles(files),
+      // text typed in a protected block's source editor is a pending change
+      rawInput: () => this.setDirty(true),
     }
     this.wysiwyg = new WysiwygEditor(this.els.wysiwyg, { scrollEl: this.els.paneW, hooks })
     this.source = new SourceEditor(this.els.source, { hooks })
@@ -147,6 +149,9 @@ export class App {
     const original = { ...payload }
     delete original.recovered
     this.loadDocument(original)
+    // keep writing to the same recovery file: it is removed only once the
+    // changes are saved or discarded
+    if (payload.recovered.id) this.recoveryId = payload.recovered.id
     const n = normalizeText(payload.recovered.text || '')
     if (payload.recovered.eol) this.doc.eol = payload.recovered.eol
     this.wysiwyg.setMarkdown(n.text)
@@ -220,6 +225,14 @@ export class App {
       this.els.paneP.scrollTop = 0
     }
     this.updateWelcome(true)
+    this.hideBanner('encoding')
+    if (payload.invalid > 0) {
+      this.showBanner(
+        'encoding',
+        `Il file non è UTF-8 valido: ${payload.invalid === 1 ? 'un carattere non leggibile è indicato' : payload.invalid + ' caratteri non leggibili sono indicati'} con il simbolo �. Se salvi, il file verrà scritto in UTF-8 corretto con quel simbolo al loro posto.`,
+        [{ label: 'Ho capito', onClick: () => {} }],
+      )
+    }
     if (n.text.trim() === '' && !this.readOnly) requestAnimationFrame(() => this.editor().focus())
   }
 
@@ -357,14 +370,29 @@ export class App {
     if (this.mode === 'split') this.preview.update(this.source.getText())
     if (!this.els.welcome.hidden) this.updateWelcome()
     this.hideBanner('external')
+    // The first change after a save marks the document as modified at once:
+    // closing the window right after typing must still ask to save.
+    if (!this.dirty) this.refreshDirty()
     this.scheduleUi()
     clearTimeout(this.changeTimer)
     this.changeTimer = setTimeout(() => this.afterChange(), 250)
   }
 
-  afterChange() {
+  /** Recomputes the modified state now; returns the current markdown. */
+  refreshDirty() {
     const md = this.getMarkdown()
-    this.setDirty(md !== this.doc.savedText || this.doc.eol !== this.doc.savedEol)
+    const pending = this.mode === 'wysiwyg' && this.wysiwyg.hasPendingEdits() && this.dirty
+    this.setDirty(pending || md !== this.doc.savedText || this.doc.eol !== this.doc.savedEol)
+    return md
+  }
+
+  /** Applies edits that are not yet in the document (open protected-block editors). */
+  commitPending() {
+    if (this.mode === 'wysiwyg') this.wysiwyg.commitPendingEdits()
+  }
+
+  afterChange() {
+    const md = this.refreshDirty()
     const plain = this.mode === 'wysiwyg' ? this.wysiwyg.getPlainText() : markdownToPlainText(md)
     const words = countWords(plain)
     const chars = plain.replace(/\s/g, '').length
@@ -406,6 +434,7 @@ export class App {
     if (!MODE_LABELS[mode] || mode === this.mode) return
     const prev = this.mode
     let line = 0
+    this.commitPending()
     if (prev === 'wysiwyg') {
       const { markdown, blockLines } = this.wysiwyg.getMarkdownWithMap()
       const idx = this.wysiwyg.getTopBlockIndex()
@@ -528,6 +557,7 @@ export class App {
   }
 
   async save({ as = false } = {}) {
+    this.commitPending()
     const md = this.getMarkdown()
     const payload = {
       text: denormalizeText(md, { eol: this.doc.eol, bom: false }),
@@ -585,7 +615,8 @@ export class App {
   async openDialog() {
     if (!isDesktop && !(await this.confirmDiscard())) return
     const res = await platform.openDialog({ reuse: this.isReusable() })
-    if (res) this.openPayload(res)
+    if (res && res.error) messageDialog({ title: 'Impossibile aprire il file', message: res.error })
+    else if (res && res.text != null) this.openPayload(res)
   }
 
   async openPath(p) {
@@ -603,6 +634,8 @@ export class App {
 
   async reloadFromDisk() {
     if (!this.doc.path) return
+    this.commitPending()
+    this.refreshDirty()
     if (this.dirty) {
       const r = await messageDialog({
         title: 'Ricarica dal disco',
@@ -622,6 +655,9 @@ export class App {
     if (!payload || payload.text == null) return
     const n = normalizeText(payload.text)
     if (n.text === this.doc.savedText) return
+    // decide on the real state (the 250 ms update may not have run yet)
+    if (this.mode === 'wysiwyg' && this.wysiwyg.hasPendingEdits()) this.setDirty(true)
+    else this.refreshDirty()
     if (!this.dirty) {
       this.loadDocument({ ...payload, path: this.doc.path, name: this.doc.name }, { keepView: true })
       this.toast('Il file è stato aggiornato perché modificato da un altro programma.')
@@ -751,6 +787,7 @@ export class App {
   // ================================================================ export
 
   printJob(options) {
+    this.commitPending()
     return {
       markdown: this.getMarkdown(),
       baseUrl: getDocumentBase(),
@@ -814,6 +851,7 @@ export class App {
   }
 
   async renderStandaloneHtml() {
+    this.commitPending()
     const box = document.createElement('div')
     box.innerHTML = renderMarkdown(this.getMarkdown(), { frontMatter: 'hide' })
     await enhance(box, { dark: false })
@@ -874,9 +912,11 @@ ${box.innerHTML}
 
   // ================================================================ settings & appearance
 
+  // Only the changed keys are sent: other windows (and the main process) may
+  // have changed other settings in the meantime.
   async updateSettings(patch, { silent = false } = {}) {
     this.settings = { ...this.settings, ...patch }
-    await platform.setSettings(this.settings)
+    await platform.setSettings(patch)
     if (!silent) this.applyAppearance()
   }
 
@@ -896,7 +936,9 @@ ${box.innerHTML}
 
   async openSettings() {
     const res = await settingsDialog(this.settings, { desktop: isDesktop })
-    if (res) await this.updateSettings(res)
+    if (!res) return
+    const patch = Object.fromEntries(Object.entries(res).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(this.settings[k])))
+    if (Object.keys(patch).length) await this.updateSettings(patch)
   }
 
   setZoom(delta) {
@@ -1135,6 +1177,8 @@ ${box.innerHTML}
     })
     window.addEventListener('dragover', (e) => e.preventDefault())
     window.addEventListener('drop', (e) => {
+      // drops on the text are already handled by the editors
+      if (e.defaultPrevented) return
       e.preventDefault()
       const files = [...((e.dataTransfer && e.dataTransfer.files) || [])]
       if (files.length) this.dropFiles(files)

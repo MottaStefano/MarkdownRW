@@ -97,6 +97,60 @@ describe('editing', () => {
   })
 })
 
+describe('serializer edge cases', () => {
+  const p = (...content) => ({ type: 'paragraph', content })
+  const t = (text, marks) => (marks ? { type: 'text', text, marks } : { type: 'text', text })
+  const roundTrip = (json) => {
+    const md = docToMarkdown(schema.nodeFromJSON({ type: 'doc', content: json }), null)
+    return { md, back: markdownToDoc(md, schema).doc }
+  }
+
+  it('keeps a line break inside a heading', () => {
+    const { md, back } = roundTrip([{ type: 'heading', attrs: { level: 2 }, content: [t('Titolo'), { type: 'hardBreak' }, t('seconda riga')] }])
+    expect(md).toBe('## Titolo<br>seconda riga\n')
+    expect(back.childCount).toBe(1)
+    expect(back.firstChild.type.name).toBe('heading')
+  })
+
+  it('keeps a trailing blank line in a code block', () => {
+    const { md, back } = roundTrip([{ type: 'codeBlock', attrs: { language: 'js' }, content: [t('a = 1\n')] }])
+    expect(md).toBe('```js\na = 1\n\n```\n')
+    expect(back.firstChild.textContent).toBe('a = 1\n')
+  })
+
+  it('does not write invalid autolinks', () => {
+    const link = (href) => [{ type: 'link', attrs: { href } }]
+    for (const href of ['D:/a.md', 'docs/guida utente.md']) {
+      const { md, back } = roundTrip([p(t(href, link(href)))])
+      expect(md.startsWith('[')).toBe(true) // a normal link, not an <autolink>
+
+      let found = null
+      back.descendants((n) => {
+        const m = n.marks.find((x) => x.type.name === 'link')
+        if (m) found = m.attrs.href
+      })
+      expect(found).toBe(href)
+    }
+  })
+
+  it('keeps two adjacent lists of the same kind separate', () => {
+    const list = (text) => ({ type: 'bulletList', content: [{ type: 'listItem', content: [p(t(text))] }] })
+    const { md, back } = roundTrip([list('uno'), list('due')])
+    expect(md).toContain('<!-- -->')
+    const lists = []
+    back.forEach((n) => n.type.name === 'bulletList' && lists.push(n))
+    expect(lists.length).toBe(2)
+  })
+
+  it('escapes paragraphs that would start a list', () => {
+    for (const text of ['+', '+\tx', '2024.', '7)']) {
+      const { back } = roundTrip([p(t(text))])
+      expect(back.firstChild.type.name).toBe('paragraph')
+      expect(back.firstChild.textContent).toBe(text)
+    }
+  })
+})
+
 describe('html wrappers', () => {
   it('keeps <details> and centered <div> regions together', () => {
     const text = [

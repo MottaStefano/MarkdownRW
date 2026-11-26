@@ -58,7 +58,7 @@ La barra degli strumenti funziona in tutte le viste: nella vista *Sorgente* inse
 
 ### Altre funzioni
 
-- **Link**: si aprono con `Ctrl+clic`; i link ad altri file `.md` li aprono in Markdown RW, le ancore (`#sezione`) portano al titolo corrispondente.
+- **Link**: si aprono con `Ctrl+clic`; i link ad altri file `.md` li aprono in Markdown RW, le ancore (`#sezione`) portano al titolo corrispondente. Documenti, PDF e immagini collegati si aprono con il loro programma; per sicurezza gli altri tipi di file (programmi, script…) vengono solo mostrati nella loro cartella, e i percorsi di rete (`\\server\…`) non vengono mai aperti né caricati.
 - **Immagini**: incollale con `Ctrl+V` o trascinale nel documento; vengono salvate nella cartella `images/` accanto al file (la cartella si cambia nelle impostazioni).
 - **Formule** LaTeX (`$…$` e `$$…$$`), **diagrammi** Mermaid, **note a piè di pagina**, **riquadri** `> [!NOTE]`: come su GitHub.
 - **Correttore ortografico** con suggerimenti nel menu del tasto destro.
@@ -70,7 +70,7 @@ La barra degli strumenti funziona in tutte le viste: nella vista *Sorgente* inse
 
 ### Fedeltà al file originale
 
-Salvando, i blocchi del documento che non hai modificato vengono riscritti **identici** all'originale; vengono rigenerati solo quelli che hai toccato. Si conservano codifica (UTF-8, UTF-8 con BOM, Windows-1252), fine riga (CRLF o LF, modificabile dalla barra di stato) e righe vuote. Gli elementi che l'editor visuale non sa modificare (HTML libero, intestazione YAML, definizioni di link e di note) compaiono come **blocchi protetti**: si vedono impaginati e si modificano con un doppio clic.
+Salvando, i blocchi del documento che non hai modificato vengono riscritti **identici** all'originale; vengono rigenerati solo quelli che hai toccato. Si conservano codifica (UTF-8, UTF-8 con BOM, UTF-16, Windows-1252), fine riga (CRLF o LF, modificabile dalla barra di stato) e righe vuote. Il salvataggio passa da un file temporaneo, quindi un disco pieno o un'interruzione non lasciano mai il documento troncato. Gli elementi che l'editor visuale non sa modificare (HTML libero, intestazione YAML, definizioni di link e di note) compaiono come **blocchi protetti**: si vedono impaginati e si modificano con un doppio clic.
 
 ### Esportazione da riga di comando
 
@@ -124,3 +124,5 @@ tests/          test automatici
 - L'installer non è firmato digitalmente (vedi l'avviso di SmartScreen sopra).
 - Il Markdown non ha colori del testo, allineamento dei paragrafi o dimensioni dei caratteri: per restare compatibile con GitHub l'editor non li offre. Sottolineato ed evidenziato vengono salvati come `<ins>` e `<mark>`.
 - I blocchi HTML che racchiudono altro Markdown (ad esempio `<details>` o `<div align="center">`) si vedono impaginati ma, nella vista *Impaginato*, si modificano con un doppio clic sul loro sorgente.
+- Un file con terminazioni di riga miste (CRLF e LF insieme) viene uniformato al primo salvataggio.
+- Un file UTF-8 con qualche byte non valido viene aperto comunque (con un avviso): i caratteri illeggibili sono indicati con `�` e restano così al salvataggio.

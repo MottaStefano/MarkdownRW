@@ -4,7 +4,7 @@ import { EditorState, Selection, NodeSelection } from '@tiptap/pm/state'
 import { Slice, Fragment } from '@tiptap/pm/model'
 import { TableMap, selectionCell } from '@tiptap/pm/tables'
 import { createExtensions } from './extensions.js'
-import { createNodeViews } from './nodeviews.js'
+import { createNodeViews, commitOpenRawEditors, hasOpenRawEditors } from './nodeviews.js'
 import { SearchExtension, setSearchQuery, clearSearch, searchStep, searchReplace, searchReplaceAll } from './search.js'
 import { markdownToDoc, markdownToBlocksJSON } from '../markdown/parse.js'
 import { docToMarkdownWithMap, serializeFragment } from '../markdown/serialize.js'
@@ -46,6 +46,8 @@ export class WysiwygEditor {
         ...createExtensions({
           views: createNodeViews({
             editMath: (info) => hooks.editMath?.(info),
+            rawInput: () => hooks.rawInput?.(),
+            rawEditDone: () => hooks.onChange?.(),
           }),
           placeholder: 'Scrivi qui…  Usa la barra in alto per titoli, grassetto, elenchi, tabelle, formule e simboli.',
         }),
@@ -58,7 +60,7 @@ export class WysiwygEditor {
         clipboardTextSerializer: (slice) => serializeFragment(slice.content),
         handlePaste: (view, event) => this.handlePaste(view, event),
         handleDrop: (view, event, _slice, moved) => this.handleDrop(view, event, moved),
-        handleClick: (view, pos, event) => this.handleClick(view, pos, event),
+        // one single path for Ctrl+click on links (rendered as <a> elements)
         handleDOMEvents: {
           click: (view, event) => {
             const a = event.target.closest && event.target.closest('a')
@@ -105,6 +107,15 @@ export class WysiwygEditor {
     return doc === this.loadedDoc
   }
 
+  /** Applies the text of protected-block editors that are still open. */
+  commitPendingEdits() {
+    commitOpenRawEditors()
+  }
+
+  hasPendingEdits() {
+    return hasOpenRawEditors()
+  }
+
   getMarkdownWithMap() {
     if (this.isPristine()) return { markdown: this.loadedText, blockLines: this.loadedBlockLines() }
     return docToMarkdownWithMap(this.editor.state.doc, this.meta)
@@ -139,18 +150,6 @@ export class WysiwygEditor {
   }
 
   // ------------------------------------------------------------ events
-
-  handleClick(view, pos, event) {
-    if (!(event.ctrlKey || event.metaKey)) return false
-    const $pos = view.state.doc.resolve(pos)
-    const marks = [...$pos.marks(), ...($pos.nodeAfter ? $pos.nodeAfter.marks : [])]
-    const link = marks.find((m) => m.type.name === 'link')
-    if (link && link.attrs.href) {
-      this.hooks.openLink?.(link.attrs.href)
-      return true
-    }
-    return false
-  }
 
   handlePaste(view, event) {
     const data = event.clipboardData

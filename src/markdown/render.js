@@ -77,14 +77,32 @@ const PURIFY_CONFIG = {
 }
 
 let hookInstalled = false
+const originalSrc = new WeakMap()
 function installHook() {
   if (hookInstalled) return
   hookInstalled = true
+  // Image paths are resolved *before* DOMPurify validates them: local files
+  // (relative or absolute paths, file:///…) would otherwise be dropped, and
+  // network paths (\\server\…) are refused here.
+  DOMPurify.addHook('uponSanitizeAttribute', (node, data) => {
+    if (node.nodeName !== 'IMG' || data.attrName !== 'src') return
+    originalSrc.set(node, data.attrValue)
+    const resolved = resolveAssetUrl(data.attrValue)
+    if (!resolved) {
+      data.keepAttr = false
+      return
+    }
+    if (/^file:\/\/\//i.test(resolved)) {
+      node.setAttribute('src', resolved)
+      data.forceKeepAttr = true
+      return
+    }
+    data.attrValue = resolved
+  })
   DOMPurify.addHook('afterSanitizeAttributes', (node) => {
-    if (node.tagName === 'IMG' && node.hasAttribute('src')) {
-      const src = node.getAttribute('src')
-      node.setAttribute('data-src', src)
-      node.setAttribute('src', resolveAssetUrl(src))
+    if (node.tagName === 'IMG') {
+      const src = originalSrc.get(node)
+      if (src != null) node.setAttribute('data-src', src)
       node.setAttribute('loading', 'eager')
     }
     if (node.tagName === 'A' && node.hasAttribute('href')) {

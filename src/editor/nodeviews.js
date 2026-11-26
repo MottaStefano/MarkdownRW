@@ -188,6 +188,18 @@ function mathView(display, hooks) {
 
 // ---------------------------------------------------------------- raw (protected) blocks
 
+// Source editors of protected blocks that are open right now: their text is
+// not in the document until applied, so saving/switching view applies them.
+const openRawEditors = new Set()
+
+export function commitOpenRawEditors() {
+  for (const ed of [...openRawEditors]) ed.finish(true)
+}
+
+export function hasOpenRawEditors() {
+  return openRawEditors.size > 0
+}
+
 function autosize(ta) {
   const fit = () => {
     ta.style.height = 'auto'
@@ -249,19 +261,25 @@ function rawView(hooks) {
       autosize(ta)
       ta.focus()
       const finish = (apply) => {
+        if (!editing) return
         const value = ta.value.replace(/\s+$/, '')
+        const changed = value !== current.attrs.source
+        openRawEditors.delete(editing)
         ta.remove()
         bar.remove()
         body.hidden = false
         dom.classList.remove('is-editing')
         editing = null
         const pos = getPos()
-        if (apply && typeof pos === 'number' && value !== current.attrs.source) {
+        if (apply && typeof pos === 'number' && changed) {
           if (!value.trim()) editor.view.dispatch(editor.state.tr.delete(pos, pos + current.nodeSize))
           else editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, source: value }))
+        } else if (changed) {
+          hooks.rawEditDone?.()
         }
         editor.commands.focus()
       }
+      ta.addEventListener('input', () => hooks.rawInput?.())
       ta.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
           e.preventDefault()
@@ -274,6 +292,7 @@ function rawView(hooks) {
       ok.addEventListener('click', () => finish(true))
       cancel.addEventListener('click', () => finish(false))
       editing = { finish }
+      openRawEditors.add(editing)
     }
 
     dom.addEventListener('dblclick', (e) => {
@@ -300,6 +319,9 @@ function rawView(hooks) {
       },
       stopEvent: (e) => (editing && dom.contains(e.target)) || e.type === 'dblclick',
       ignoreMutation: () => true,
+      destroy() {
+        if (editing) openRawEditors.delete(editing)
+      },
     }
   }
 }
