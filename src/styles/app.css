@@ -460,6 +460,10 @@ body.is-busy { cursor: progress; }
   font: 700 30px/64px var(--font-ui);
 }
 .about-logo .arrow { font-size: 24px; margin-left: 1px; }
+.about-licenses { margin-top: 12px; text-align: left; font-size: 13px; }
+.about-licenses summary { cursor: pointer; color: var(--fg-muted); text-align: center; }
+.about-licenses ul { list-style: none; margin: 8px 0 0; padding: 0; }
+.about-licenses li { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; border-bottom: 1px solid var(--border-muted); }
 
 /* ============================================================ popovers & menus */
 
@@ -584,3 +588,49 @@ body.is-busy { cursor: progress; }
 .bubble-url:hover { text-decoration: underline; }
 
 .print-frame { position: fixed; right: 0; bottom: 0; width: 0; height: 0; border: 0; }
+
+/* ============================================================ start screen */
+
+.md-editor:has(> p.is-editor-empty:only-child) { min-height: 0; }
+.welcome { margin-top: 28px; cursor: default; }
+.welcome-card { max-width: 600px; padding: 20px 22px; border: 1px solid var(--border-muted); border-radius: 12px; background: var(--bg-app); }
+.welcome-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.welcome-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-editor);
+  font-weight: 500;
+}
+.welcome-action:hover { border-color: var(--accent); color: var(--accent); }
+.welcome-action .kbd { color: var(--fg-faint); font-size: 12px; font-weight: 400; }
+.welcome-title { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--fg-muted); margin: 18px 0 6px; }
+.recent-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  text-align: left;
+}
+.recent-item:hover { background: var(--hover); }
+.recent-name { font-weight: 500; }
+.recent-dir { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--fg-muted); }
+.welcome-tip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  font-size: 13px;
+}
+.steps { margin: 6px 0 10px; padding-left: 22px; line-height: 1.6; }

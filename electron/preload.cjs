@@ -16,6 +16,8 @@ contextBridge.exposeInMainWorld('mdrw', {
   saveAs: (payload) => ipcRenderer.invoke('doc:save-as', payload),
   setDirty: (dirty) => ipcRenderer.send('doc:dirty', !!dirty),
   setDocInfo: (info) => ipcRenderer.send('doc:info', info),
+  saveRecovery: (data) => ipcRenderer.send('recovery:save', data),
+  clearRecovery: (id) => ipcRenderer.send('recovery:clear', id),
   newWindow: (arg) => ipcRenderer.invoke('win:new', arg || null),
   closeWindow: () => ipcRenderer.send('win:close-confirmed'),
   exportPdf: (job) => ipcRenderer.invoke('pdf:export', job),
@@ -39,10 +41,14 @@ contextBridge.exposeInMainWorld('mdrw', {
   openLocal: (p) => ipcRenderer.invoke('app:open-local', p),
   showInFolder: () => ipcRenderer.invoke('app:show-in-folder'),
   getAppInfo: () => ipcRenderer.invoke('app:info'),
+  getDefaultAppStatus: () => ipcRenderer.invoke('app:default-status'),
+  openDefaultApps: () => ipcRenderer.invoke('app:open-default-apps'),
   onMenu: (cb) => on('menu', cb),
   onOpenDocument: (cb) => on('doc:open', cb),
   onExternalChange: (cb) => on('doc:external-change', cb),
   onSaveAndClose: (cb) => on('app:save-and-close', cb),
   getPrintJob: () => ipcRenderer.invoke('print:job'),
   printReady: (info) => ipcRenderer.send('print:ready', info),
+  // used only by the automated tests (ignored by the main process otherwise)
+  e2eInput: (events) => ipcRenderer.invoke('e2e:input', events),
 })

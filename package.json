@@ -14,8 +14,8 @@
     "start": "vite build && electron .",
     "electron": "electron .",
     "test": "vitest run",
-    "pack": "vite build && electron-builder --dir",
-    "dist": "vite build && electron-builder --win nsis"
+    "pack": "vite build && electron-builder --dir --publish never",
+    "dist": "vite build && electron-builder --win nsis --publish never"
   },
   "devDependencies": {
     "@codemirror/autocomplete": "^6.20.4",
@@ -111,7 +111,8 @@
       "uninstallerIcon": "build/icon.ico",
       "uninstallDisplayName": "Markdown RW",
       "artifactName": "MarkdownRW-Setup-${version}.${ext}",
-      "deleteAppDataOnUninstall": false
+      "deleteAppDataOnUninstall": false,
+      "include": "build/installer.nsh"
     },
     "fileAssociations": [
       {
@@ -125,7 +126,7 @@
           "mdtxt",
           "mdtext"
         ],
-        "name": "Markdown",
+        "name": "MarkdownRW.md",
         "description": "Documento Markdown",
         "role": "Editor",
         "icon": "build/icon.ico"

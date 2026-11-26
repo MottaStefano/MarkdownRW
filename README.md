@@ -9,6 +9,12 @@ Lettore ed editor di file Markdown (`.md`) per Windows, con la resa grafica di G
 
 Il piano di progetto e le scelte tecniche sono descritti in [PIANO.md](PIANO.md).
 
+![Vista impaginata](docs/screenshots/impaginato.png)
+
+| Vista affiancata (sorgente + anteprima) | Esportazione PDF |
+| :---: | :---: |
+| ![Vista affiancata](docs/screenshots/affiancato.png) | ![Esportazione PDF](docs/screenshots/esporta-pdf.png) |
+
 ## Installazione
 
 1. Esegui `release\MarkdownRW-Setup-1.0.0.exe`.
@@ -17,10 +23,10 @@ Il piano di progetto e le scelte tecniche sono descritti in [PIANO.md](PIANO.md)
 
 ### Aprire i file .md con doppio clic
 
-L'installer registra Markdown RW come programma per i file `.md`, `.markdown`, `.mdown`, `.mkd`. Per renderlo il programma predefinito:
+L'installer registra Markdown RW come programma per i file `.md`, `.markdown`, `.mdown`, `.mkd`. Windows però lascia scegliere all'utente il programma predefinito:
 
-1. Fai clic destro su un file `.md` → **Apri con → Scegli un'altra app**.
-2. Seleziona **Markdown RW** e scegli **Sempre**.
+- dal menu **Aiuto → Apri i file .md con Markdown RW…** si apre direttamente la pagina giusta delle impostazioni di Windows (fai clic su `.md` e scegli Markdown RW);
+- oppure: clic destro su un file `.md` → **Apri con → Scegli un'altra app → Markdown RW → Sempre**.
 
 ## Uso
 
@@ -57,6 +63,8 @@ La barra degli strumenti funziona in tutte le viste: nella vista *Sorgente* inse
 - **Correttore ortografico** con suggerimenti nel menu del tasto destro.
 - **Sola lettura**: il lucchetto nella barra di stato impedisce modifiche accidentali (si può attivare per tutti i file nelle impostazioni).
 - Se il file viene modificato da un altro programma, Markdown RW lo ricarica (o chiede cosa fare se hai modifiche non salvate).
+- **Ripristino automatico**: le modifiche non salvate vengono messe al sicuro ogni 20 secondi; dopo una chiusura imprevista (crash, riavvio di Windows per gli aggiornamenti) il documento si riapre con le modifiche e puoi salvarle o scartarle.
+- **Schermata iniziale** con i file recenti quando apri l'app senza un documento.
 - **Esporta in HTML** e **Copia come testo formattato** (per incollare in Word o in una e-mail) nel menu *File*.
 
 ### Fedeltà al file originale
@@ -90,6 +98,8 @@ npm install
 | `npm test` | Test automatici (fedeltà Markdown, 652 esempi della specifica CommonMark) |
 | `npm run dist` | Crea l'installer in `release\` |
 
+Su GitHub ogni push esegue i test (GitHub Actions). Creando un tag `v…` (ad esempio `git tag v1.0.1` e `git push --tags`) viene compilato l'installer e pubblicato come *release*.
+
 ```text
 electron/       processo principale (finestre, menu, file, PDF) e preload
 src/markdown/   parser e serializzatore Markdown ⇄ editor, renderer stile GitHub
@@ -104,4 +114,4 @@ tests/          test automatici
 
 - L'installer non è firmato digitalmente (vedi l'avviso di SmartScreen sopra).
 - Il Markdown non ha colori del testo, allineamento dei paragrafi o dimensioni dei caratteri: per restare compatibile con GitHub l'editor non li offre. Sottolineato ed evidenziato vengono salvati come `<ins>` e `<mark>`.
-- Un blocco `<details>` che contiene righe vuote viene mostrato nell'editor visuale in parti separate (la vista *Affiancato* e il PDF lo mostrano correttamente).
+- I blocchi HTML che racchiudono altro Markdown (ad esempio `<details>` o `<div align="center">`) si vedono impaginati ma, nella vista *Impaginato*, si modificano con un doppio clic sul loro sorgente.

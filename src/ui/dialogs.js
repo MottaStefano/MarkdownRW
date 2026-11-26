@@ -793,8 +793,27 @@ export function aboutDialog({ version, desktop }) {
       h('div', { class: 'about-logo', html: '<span>M</span><span class="arrow">↓</span>' }),
       h('p', {}, h('strong', {}, 'Markdown RW'), ` versione ${version || '1.0.0'}`),
       h('p', { class: 'muted' }, 'Lettore ed editor di file Markdown con vista impaginata in stile GitHub, vista sorgente, barra di formattazione ed esportazione in PDF.'),
-      h('p', { class: 'muted' }, 'Realizzato con Electron, TipTap/ProseMirror, CodeMirror, markdown-it, KaTeX, Mermaid e highlight.js.'),
       desktop ? null : h('p', { class: 'muted' }, 'Versione web: apri e salva i file con il browser.'),
+      h(
+        'details',
+        { class: 'about-licenses' },
+        h('summary', {}, 'Componenti open source'),
+        h(
+          'ul',
+          {},
+          ...[
+            ['Electron e Chromium', 'MIT, BSD e altre'],
+            ['TipTap, ProseMirror', 'MIT'],
+            ['CodeMirror', 'MIT'],
+            ['markdown-it, markdown-it-footnote, markdown-it-emoji', 'MIT'],
+            ['KaTeX', 'MIT'],
+            ['Mermaid', 'MIT'],
+            ['highlight.js, lowlight', 'BSD-3-Clause, MIT'],
+            ['DOMPurify', 'Apache-2.0 / MPL-2.0'],
+            ['github-markdown-css', 'MIT'],
+          ].map(([name, lic]) => h('li', {}, h('span', {}, name), h('span', { class: 'muted' }, lic))),
+        ),
+      ),
     ),
     buttons: [{ label: 'Chiudi', primary: true, value: true }],
   })

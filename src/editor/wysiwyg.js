@@ -8,6 +8,7 @@ import { createNodeViews } from './nodeviews.js'
 import { SearchExtension, setSearchQuery, clearSearch, searchStep, searchReplace, searchReplaceAll } from './search.js'
 import { markdownToDoc, markdownToBlocksJSON } from '../markdown/parse.js'
 import { docToMarkdownWithMap, serializeFragment } from '../markdown/serialize.js'
+import { markdownToPlainText } from '../markdown/text-io.js'
 
 const MARKDOWN_HINT = /(^|\n)\s{0,3}(#{1,6}\s|[-*+]\s|\d{1,9}[.)]\s|>\s?|```|~~~|\|.*\|\s*$|\$\$)|\*\*[^*\n]+\*\*|__[^_\n]+__|\[[^\]\n]+\]\([^)\n]+\)|!\[[^\]\n]*\]\(|`[^`\n]+`|~~[^~\n]+~~/
 
@@ -120,7 +121,12 @@ export class WysiwygEditor {
 
   getPlainText() {
     const doc = this.editor.state.doc
-    return doc.textBetween(0, doc.content.size, '\n', ' ')
+    // same rules as the source view, so word counts match in every view
+    return doc.textBetween(0, doc.content.size, '\n', (leaf) => {
+      if (leaf.type.name === 'mdRaw') return '\n' + markdownToPlainText(leaf.attrs.source || '') + '\n'
+      if (leaf.type.name === 'emoji') return leaf.attrs.char || ' '
+      return ' '
+    })
   }
 
   focus() {
@@ -195,13 +201,38 @@ export class WysiwygEditor {
     for (const file of files) {
       const src = await (dropped ? this.hooks.importImage(file) : this.hooks.saveImage(file))
       if (!src) continue
-      const node = this.editor.schema.nodes.image.create({ src, alt: '', title: null })
-      const { state } = this.editor
-      const at = Math.min(pos, state.doc.content.size)
-      const tr = state.tr.insert(at, node)
-      this.editor.view.dispatch(tr.scrollIntoView())
-      pos = at + node.nodeSize
+      pos = this.insertImageAt(src, pos)
     }
+  }
+
+  // An image added at the start/end of a non-empty paragraph gets its own
+  // paragraph (like a pasted screenshot); in the middle of text it stays inline.
+  insertImageAt(src, pos) {
+    const { state, schema } = this.editor
+    const image = schema.nodes.image.create({ src, alt: '', title: null })
+    const at = Math.max(0, Math.min(pos, state.doc.content.size))
+    const $pos = state.doc.resolve(at)
+    const parent = $pos.parent
+    const inCell = $pos.depth > 1 && /^table(Cell|Header)$/.test($pos.node($pos.depth - 1).type.name)
+    const edge = $pos.parentOffset === 0 ? 'start' : $pos.parentOffset === parent.content.size ? 'end' : null
+    let tr = state.tr
+    let after = at + image.nodeSize
+    try {
+      if (parent.isTextblock && parent.content.size > 0 && edge && !inCell && !parent.type.spec.code) {
+        const block = schema.nodes.paragraph.create(null, image)
+        const insertAt = edge === 'end' ? $pos.after() : $pos.before()
+        tr = tr.insert(insertAt, block)
+        after = insertAt + block.nodeSize - 1
+      } else {
+        tr = tr.insert(at, image)
+      }
+      tr.setSelection(Selection.near(tr.doc.resolve(Math.min(after, tr.doc.content.size))))
+      this.editor.view.dispatch(tr.scrollIntoView())
+    } catch (err) {
+      console.warn('image insert failed', err)
+      return at
+    }
+    return after
   }
 
   insertMarkdown(text) {

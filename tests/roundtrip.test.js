@@ -97,6 +97,43 @@ describe('editing', () => {
   })
 })
 
+describe('html wrappers', () => {
+  it('keeps <details> and centered <div> regions together', () => {
+    const text = [
+      '<div align="center">',
+      '',
+      '# Titolo',
+      '',
+      'Testo **centrato**.',
+      '',
+      '</div>',
+      '',
+      'Paragrafo normale.',
+      '',
+      '<details>',
+      '<summary>Apri</summary>',
+      '',
+      'Contenuto nascosto.',
+      '',
+      '</details>',
+      '',
+    ].join('\n')
+    const { doc, meta } = markdownToDoc(text, schema)
+    const types = []
+    doc.forEach((n) => types.push(n.type.name + (n.type.name === 'mdRaw' ? ':' + n.attrs.kind : '')))
+    expect(types).toEqual(['mdRaw:html', 'paragraph', 'mdRaw:html'])
+    expect(doc.firstChild.attrs.source).toBe(text.split('\n').slice(0, 7).join('\n'))
+    expect(docToMarkdown(doc, meta)).toBe(text)
+  })
+
+  it('does not swallow a whole document wrapped in a div', () => {
+    const body = Array.from({ length: 60 }, (_, i) => `Paragrafo ${i}.`).join('\n\n')
+    const text = `<div>\n\n${body}\n\n</div>\n`
+    const { doc } = markdownToDoc(text, schema)
+    expect(doc.childCount).toBeGreaterThan(50)
+  })
+})
+
 describe('text io', () => {
   it('round-trips CRLF and BOM', () => {
     const raw = '﻿# Titolo\r\n\r\nTesto\r\n'

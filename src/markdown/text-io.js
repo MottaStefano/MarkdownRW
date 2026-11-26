@@ -25,14 +25,27 @@ export function countWords(text) {
   return m ? m.length : 0
 }
 
-/** Rough plain-text version of markdown source, used for word counts in source mode. */
+/**
+ * Plain-text version of markdown source, close to the text shown in the visual
+ * editor, so that word counts match in all views.
+ */
 export function markdownToPlainText(md) {
   return md
-    .replace(/^```[\s\S]*?^```/gm, ' ')
+    .replace(/^(---|\+\+\+)[ \t]*\n[\s\S]*?\n(---|\.\.\.|\+\+\+)[ \t]*(\n|$)/, ' ')
+    .replace(/^[ \t]*(`{3,}|~{3,}).*$/gm, ' ')
+    .replace(/\$\$[\s\S]*?\$\$/g, ' ')
+    .replace(/\$`[^`\n]*`\$|\$[^\s$][^$\n]*?\$/g, ' ')
     .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<\/?(sup|sub|ins|u|mark|b|i|s|del|strike|strong|em|kbd|span|small|code)\b[^>]*>/gi, '')
     .replace(/<[^>]+>/g, ' ')
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/^[ \t]*([#>*+-]|\d+[.)])[ \t]+/gm, '')
-    .replace(/[*_~`|]/g, ' ')
+    .replace(/^[ \t]*\[\^[^\]]+\]:.*$/gm, ' ')
+    .replace(/\[\^[^\]]+\]/g, ' ')
+    .replace(/^[ \t>]*([-*+]|\d{1,9}[.)])[ \t]+\[[ xX]\][ \t]+/gm, '')
+    .replace(/^[ \t]*(>[ \t]?)+/gm, '')
+    .replace(/^[ \t]*(#{1,6}|[-*+]|\d{1,9}[.)])[ \t]+/gm, '')
+    .replace(/^[ \t]*\|?[ \t]*:?-{1,}:?[ \t]*(\|[ \t]*:?-{1,}:?[ \t]*)+\|?[ \t]*$/gm, ' ')
+    .replace(/^\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$/gim, ' ')
+    .replace(/[*_~`|\\]/g, ' ')
 }

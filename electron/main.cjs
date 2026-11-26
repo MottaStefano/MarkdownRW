@@ -2,6 +2,7 @@
 const { app, BrowserWindow, ipcMain, dialog, Menu, shell, nativeTheme, session } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
+const { execFile } = require('node:child_process')
 const { fixOutlineTitles } = require('./pdf-outline.cjs')
 
 const PRELOAD = path.join(__dirname, 'preload.cjs')
@@ -131,6 +132,74 @@ async function readDocument(p) {
   const buf = await fs.promises.readFile(p)
   const d = decodeBuffer(buf)
   return { path: p, name: path.basename(p), text: d.text, bom: d.bom, encoding: d.encoding }
+}
+
+// ================================================================ recovery of unsaved changes
+
+const RECOVERY_DIR = () => path.join(app.getPath('userData'), 'recovery')
+const RECOVERY_ID = /^[a-z0-9-]{6,48}$/i
+
+function writeRecovery(data) {
+  try {
+    fs.mkdirSync(RECOVERY_DIR(), { recursive: true })
+    const file = path.join(RECOVERY_DIR(), data.id + '.json')
+    fs.writeFileSync(file + '.tmp', JSON.stringify({ ...data, savedAt: Date.now() }))
+    fs.renameSync(file + '.tmp', file)
+  } catch (err) {
+    console.error('recovery', err)
+  }
+}
+
+function removeRecovery(id) {
+  if (!id || !RECOVERY_ID.test(id)) return
+  try {
+    fs.rmSync(path.join(RECOVERY_DIR(), id + '.json'), { force: true })
+  } catch {
+    /* ignore */
+  }
+}
+
+function readRecovery(id) {
+  if (!id || !RECOVERY_ID.test(id)) return null
+  try {
+    return JSON.parse(fs.readFileSync(path.join(RECOVERY_DIR(), id + '.json'), 'utf8'))
+  } catch {
+    return null
+  }
+}
+
+function pendingRecoveries() {
+  try {
+    return fs
+      .readdirSync(RECOVERY_DIR())
+      .filter((f) => f.endsWith('.json'))
+      .map((f) => readRecovery(f.slice(0, -5)))
+      .filter((r) => r && typeof r.text === 'string')
+  } catch {
+    return []
+  }
+}
+
+async function recoveredPayload(r) {
+  let doc = { path: null, name: r.name || 'Senza titolo.md', text: '', encoding: r.encoding || 'utf8', bom: !!r.bom }
+  if (r.path) {
+    try {
+      doc = await readDocument(r.path)
+    } catch {
+      doc = { ...doc, name: path.basename(r.path) }
+    }
+  }
+  return { ...doc, recovered: { text: r.text, eol: r.eol, savedAt: r.savedAt } }
+}
+
+async function restoreRecoveries() {
+  let n = 0
+  for (const r of pendingRecoveries()) {
+    createWindow(await recoveredPayload(r))
+    removeRecovery(r.id)
+    n++
+  }
+  return n
 }
 
 // ================================================================ windows & document state
@@ -290,12 +359,26 @@ function createWindow(initial = null) {
     if (choice === 0) win.webContents.send('app:save-and-close')
     else if (choice === 1) {
       st.forceClose = true
+      st.discarded = true
       win.close()
     }
   })
+  // Windows is shutting down: never block it with a question; unsaved
+  // changes stay in the recovery folder and are offered at the next start.
+  win.on('query-session-end', () => {
+    st.forceClose = true
+  })
   win.on('closed', () => {
     unwatch(st)
+    if (!st.dirty || st.discarded) removeRecovery(st.recoveryId)
     docs.delete(id)
+  })
+  win.webContents.on('render-process-gone', async (_e, details) => {
+    if (details.reason === 'clean-exit' || win.isDestroyed()) return
+    const r = readRecovery(st.recoveryId)
+    st.initial = r ? await recoveredPayload(r) : st.path ? await readDocument(st.path).catch(() => null) : null
+    st.dirty = false
+    loadPage(win, 'index.html')
   })
 
   loadPage(win, 'index.html')
@@ -628,6 +711,20 @@ function registerIpc() {
     updateTitle(st)
   })
 
+  ipcMain.on('recovery:save', (e, data) => {
+    const st = stateFor(e.sender)
+    if (!st || !data || typeof data.id !== 'string' || !RECOVERY_ID.test(data.id) || typeof data.text !== 'string') return
+    if (st.recoveryId && st.recoveryId !== data.id) removeRecovery(st.recoveryId)
+    st.recoveryId = data.id
+    writeRecovery({ id: data.id, path: st.path, name: st.name, text: data.text, eol: data.eol, bom: !!data.bom, encoding: data.encoding })
+  })
+
+  ipcMain.on('recovery:clear', (e, id) => {
+    const st = stateFor(e.sender)
+    removeRecovery(id)
+    if (st && st.recoveryId === id) st.recoveryId = null
+  })
+
   ipcMain.on('doc:info', (e, info) => {
     const st = stateFor(e.sender)
     if (!st || st.path || !info || typeof info.name !== 'string') return
@@ -793,6 +890,44 @@ function registerIpc() {
   })
 
   ipcMain.handle('app:info', () => ({ version: app.getVersion(), desktop: true, electron: process.versions.electron }))
+
+  ipcMain.handle('app:default-status', () => defaultAppStatus())
+  ipcMain.handle('app:open-default-apps', () =>
+    shell.openExternal('ms-settings:defaultapps?registeredAppUser=' + encodeURIComponent('Markdown RW')).catch(() => shell.openExternal('ms-settings:defaultapps')),
+  )
+
+  // Automated tests only (MDRW_E2E): real keyboard/mouse input events.
+  ipcMain.handle('e2e:input', async (e, events) => {
+    if (!process.env.MDRW_E2E || !Array.isArray(events)) return false
+    for (const ev of events) {
+      e.sender.sendInputEvent(ev)
+      await new Promise((r) => setTimeout(r, ev.delay || 12))
+    }
+    return true
+  })
+}
+
+// ================================================================ default app (.md)
+
+function regQuery(key, value) {
+  return new Promise((resolve) => {
+    const args = value ? ['query', key, '/v', value] : ['query', key, '/ve']
+    execFile('reg', args, { windowsHide: true, timeout: 4000 }, (err, stdout) => {
+      if (err) return resolve(null)
+      const m = /REG_SZ\s+(.+)/i.exec(stdout)
+      resolve(m ? m[1].trim() : null)
+    })
+  })
+}
+
+async function defaultAppStatus() {
+  if (process.platform !== 'win32' || !app.isPackaged) return { supported: false }
+  const base = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\.md\\'
+  const progId =
+    (await regQuery(base + 'UserChoiceLatest', 'ProgId')) ||
+    (await regQuery(base + 'UserChoice', 'ProgId')) ||
+    (await regQuery('HKCU\\Software\\Classes\\.md', null))
+  return { supported: true, progId, isDefault: !!progId && /^MarkdownRW/i.test(progId) }
 }
 
 // ================================================================ menu
@@ -966,6 +1101,7 @@ function buildMenu() {
       label: '&Aiuto',
       submenu: [
         cmd('Guida a Markdown RW', 'guide', 'F1'),
+        cmd('Apri i file .md con Markdown RW…', 'defaultApp'),
         {
           label: 'Sintassi Markdown di GitHub (sito web)',
           click: () => shell.openExternal('https://docs.github.com/it/get-started/writing-on-github/getting-started-with-writing-and-formatting-on-github/basic-writing-and-formatting-syntax'),
@@ -1084,8 +1220,9 @@ app.whenReady().then(async () => {
   if (cli) return runCli(cli)
   setupSpellchecker()
   buildMenu()
+  const restored = process.env.MDRW_E2E && !process.env.MDRW_E2E_RESTORE ? 0 : await restoreRecoveries()
   const files = filesFromArgv(process.argv, process.cwd())
   if (process.env.MDRW_OPEN) files.push(path.resolve(process.env.MDRW_OPEN))
   if (files.length) for (const f of files) await openFileInNewWindow(f)
-  else createWindow()
+  else if (!restored) createWindow()
 })

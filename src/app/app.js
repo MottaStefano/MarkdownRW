@@ -7,7 +7,7 @@ import { FindBar } from '../ui/findbar.js'
 import { Outline } from '../ui/outline.js'
 import {
   h, linkDialog, imageDialog, mathDialog, pdfDialog, settingsDialog, aboutDialog, messageDialog,
-  resolvePdfGeometry, DEFAULT_PDF_OPTIONS, isModalOpen, closePopover, openSymbolPicker,
+  resolvePdfGeometry, DEFAULT_PDF_OPTIONS, isModalOpen, closePopover, openSymbolPicker, openModal,
 } from '../ui/dialogs.js'
 import { icon } from '../ui/icons.js'
 import { platform, isDesktop } from './platform.js'
@@ -77,6 +77,7 @@ export class App {
       source: $('#source'),
       preview: $('#preview'),
       status: $('#statusbar'),
+      welcome: $('#welcome'),
     }
     const hooks = {
       onChange: () => this.onChange(),
@@ -109,11 +110,59 @@ export class App {
 
     const initial = await platform.getInitialDocument()
     if (initial && initial.guide) this.openGuide()
+    else if (initial && initial.recovered) this.loadRecovered(initial)
     else if (initial) this.loadDocument(initial)
     else if (!isDesktop && new URLSearchParams(location.search).has('guida')) this.openGuide()
     else this.loadDocument({ path: null, name: 'Senza titolo.md', text: '' })
     this.setOutlineVisible(!!this.settings.showOutline)
+    if (isDesktop) {
+      setInterval(() => this.flushRecovery(), 20000)
+      window.addEventListener('blur', () => this.flushRecovery())
+    }
     document.body.classList.add('is-ready')
+  }
+
+  // ================================================================ recovery of unsaved changes
+
+  newRecoveryId() {
+    if (this.recoveryId && this.recoveryText != null) platform.clearRecovery(this.recoveryId)
+    this.recoveryId = 'r' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10)
+    this.recoveryText = null
+  }
+
+  flushRecovery() {
+    if (!isDesktop || !this.recoveryId) return
+    if (this.dirty) {
+      const md = this.getMarkdown()
+      if (md === this.recoveryText) return
+      platform.saveRecovery({ id: this.recoveryId, text: md, eol: this.doc.eol, bom: this.doc.bom, encoding: this.doc.encoding })
+      this.recoveryText = md
+    } else if (this.recoveryText != null) {
+      platform.clearRecovery(this.recoveryId)
+      this.recoveryText = null
+    }
+  }
+
+  loadRecovered(payload) {
+    const original = { ...payload }
+    delete original.recovered
+    this.loadDocument(original)
+    const n = normalizeText(payload.recovered.text || '')
+    if (payload.recovered.eol) this.doc.eol = payload.recovered.eol
+    this.wysiwyg.setMarkdown(n.text)
+    this.source.setText(n.text)
+    this.preview.invalidate()
+    if (this.mode === 'split') this.preview.update(n.text, true)
+    this.afterChange()
+    this.refreshOutline(true)
+    this.updateWelcome()
+    if (!this.dirty) return
+    const when = payload.recovered.savedAt ? new Date(payload.recovered.savedAt).toLocaleString('it-IT') : ''
+    this.showBanner('recovered', `Ho recuperato le modifiche non salvate${when ? ' del ' + when : ''}, dopo una chiusura imprevista.`, [
+      { label: 'Salva', onClick: () => this.save() },
+      { label: 'Scarta le modifiche', onClick: () => this.loadDocument(original) },
+    ])
+    this.flushRecovery()
   }
 
   // ================================================================ document state
@@ -135,6 +184,8 @@ export class App {
   }
 
   loadDocument(payload, { keepView = false } = {}) {
+    this.newRecoveryId()
+    this.hideBanner('recovered')
     const n = normalizeText(payload.text || '')
     const eol = payload.path ? n.eol : '\n'
     this.doc = {
@@ -168,7 +219,106 @@ export class App {
       this.els.paneW.scrollTop = 0
       this.els.paneP.scrollTop = 0
     }
+    this.updateWelcome(true)
     if (n.text.trim() === '' && !this.readOnly) requestAnimationFrame(() => this.editor().focus())
+  }
+
+  // ================================================================ start screen
+
+  async updateWelcome(refresh = false) {
+    const w = this.els.welcome
+    if (refresh) this.welcomeDismissed = false
+    if (!this.wysiwyg.editor.isEmpty) this.welcomeDismissed = true
+    const show = this.mode === 'wysiwyg' && !this.doc.path && !this.doc.untitledGuide && !this.welcomeDismissed
+    if (!show) {
+      w.hidden = true
+      return
+    }
+    if (refresh || w.hidden) await this.renderWelcome()
+    w.hidden = !(this.mode === 'wysiwyg' && !this.doc.path && !this.welcomeDismissed && this.wysiwyg.editor.isEmpty)
+  }
+
+  async renderWelcome() {
+    const w = this.els.welcome
+    if (isDesktop) {
+      const s = await platform.getSettings()
+      this.settings.recent = (s && s.recent) || []
+      if (!this.defaultStatus) this.defaultStatus = await platform.getDefaultAppStatus()
+    }
+    const recent = (this.settings.recent || []).slice(0, 8)
+    const action = (ic, label, kbd, fn) =>
+      h('button', { class: 'welcome-action', type: 'button', onclick: fn }, h('span', { html: icon(ic, 18) }), h('span', {}, label), h('span', { class: 'kbd' }, kbd))
+    const dir = (p) => p.replace(/[\\/][^\\/]*$/, '')
+    w.innerHTML = ''
+    w.append(
+      h(
+        'div',
+        { class: 'welcome-card' },
+        h(
+          'div',
+          { class: 'welcome-actions' },
+          action('open', 'Apri un file…', 'Ctrl+O', () => this.command('open')),
+          action('help', 'Guida ed esempi', 'F1', () => this.command('guide')),
+        ),
+        recent.length
+          ? h(
+              'div',
+              { class: 'welcome-recent' },
+              h('div', { class: 'welcome-title' }, 'File recenti'),
+              ...recent.map((p) =>
+                h(
+                  'button',
+                  { class: 'recent-item', type: 'button', title: p, onclick: () => this.openPath(p) },
+                  h('span', { class: 'recent-name' }, basename(p)),
+                  h('span', { class: 'recent-dir' }, dir(p)),
+                ),
+              ),
+            )
+          : null,
+        this.defaultStatus && this.defaultStatus.supported && !this.defaultStatus.isDefault
+          ? h(
+              'div',
+              { class: 'welcome-tip' },
+              h('span', {}, 'Vuoi aprire i file .md con un doppio clic? Imposta Markdown RW come app predefinita.'),
+              h('button', { class: 'btn small', type: 'button', onclick: () => this.command('defaultApp') }, 'Imposta…'),
+            )
+          : null,
+      ),
+    )
+  }
+
+  async showDefaultAppHelp() {
+    if (!isDesktop) {
+      this.toast('Disponibile nell\'app desktop.')
+      return
+    }
+    const status = await platform.getDefaultAppStatus()
+    this.defaultStatus = status
+    const body = h(
+      'div',
+      { class: 'message' },
+      status.isDefault
+        ? h('p', {}, '✓ Markdown RW è già l\'app predefinita per i file .md: un doppio clic su un file Markdown lo apre qui.')
+        : h('p', {}, 'Per aprire i file Markdown con un doppio clic:'),
+      h(
+        'ol',
+        { class: 'steps' },
+        h('li', {}, 'premi "Apri impostazioni": si apre la pagina di Markdown RW in Impostazioni → App → App predefinite;'),
+        h('li', {}, 'fai clic sulla voce .md e scegli Markdown RW;'),
+        h('li', {}, 'se usi anche l\'estensione .markdown, ripeti per quella.'),
+      ),
+      h('p', { class: 'muted' }, 'In alternativa: tasto destro su un file .md → Apri con → Scegli un\'altra app → Markdown RW → Sempre.'),
+    )
+    const go = await openModal({
+      title: 'Aprire i file .md con Markdown RW',
+      width: 520,
+      body,
+      buttons: [
+        { label: 'Chiudi', value: false },
+        { label: 'Apri impostazioni', primary: true, value: true },
+      ],
+    })
+    if (go) platform.openDefaultApps()
   }
 
   captureScroll() {
@@ -185,6 +335,10 @@ export class App {
     this.dirty = dirty
     platform.setDirty(dirty)
     this.updateTitle()
+    if (!dirty) {
+      this.flushRecovery()
+      this.hideBanner('recovered')
+    }
   }
 
   updateTitle() {
@@ -200,6 +354,7 @@ export class App {
 
   onChange() {
     if (this.mode === 'split') this.preview.update(this.source.getText())
+    if (!this.els.welcome.hidden) this.updateWelcome()
     this.hideBanner('external')
     this.scheduleUi()
     clearTimeout(this.changeTimer)
@@ -290,6 +445,7 @@ export class App {
     this.st.mode.textContent = MODE_LABELS[mode]
     this.refreshOutline(true)
     this.scheduleUi()
+    if (this.els.welcome) this.updateWelcome()
   }
 
   // ================================================================ formatting
@@ -946,6 +1102,8 @@ ${box.innerHTML}
         return aboutDialog(await platform.getAppInfo())
       case 'guide':
         return this.openGuide()
+      case 'defaultApp':
+        return this.showDefaultAppHelp()
       case 'link':
         return this.insertLink()
       case 'image':

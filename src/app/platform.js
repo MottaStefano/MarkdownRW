@@ -85,6 +85,8 @@ const web = {
     document.title = title
   },
   setDocInfo() {},
+  saveRecovery() {},
+  clearRecovery() {},
   async newWindow() {
     window.open(location.href.split('?')[0], '_blank')
   },
@@ -136,6 +138,10 @@ const web = {
   async getAppInfo() {
     return { version: '1.0.0', desktop: false }
   },
+  async getDefaultAppStatus() {
+    return { supported: false }
+  },
+  async openDefaultApps() {},
   onMenu() {},
   onOpenDocument() {},
   onExternalChange() {},
@@ -155,6 +161,8 @@ const desktop = api && {
   setDirty: (d) => api.setDirty(d),
   setTitle: () => {},
   setDocInfo: (info) => api.setDocInfo(info),
+  saveRecovery: (data) => api.saveRecovery(data),
+  clearRecovery: (id) => api.clearRecovery(id),
   newWindow: (p) => api.newWindow(p),
   exportPdf: (job) => api.exportPdf(job),
   printDoc: (job) => api.printDoc(job),
@@ -170,6 +178,8 @@ const desktop = api && {
   openLocal: (p) => api.openLocal(p),
   showInFolder: () => api.showInFolder(),
   getAppInfo: () => api.getAppInfo(),
+  getDefaultAppStatus: () => api.getDefaultAppStatus(),
+  openDefaultApps: () => api.openDefaultApps(),
   onMenu: (cb) => api.onMenu(cb),
   onOpenDocument: (cb) => api.onOpenDocument(cb),
   onExternalChange: (cb) => api.onExternalChange(cb),

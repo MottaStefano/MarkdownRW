@@ -464,6 +464,48 @@ function groupTopLevel(tokens) {
   return groups
 }
 
+// ---------------------------------------------------------------- HTML wrappers
+
+// <details> … </details> or <div align="center"> … </div> spanning several
+// markdown blocks (separated by blank lines) are kept together as one protected
+// block, so they display like on GitHub. Long regions are left alone, so a
+// document entirely wrapped in a <div> stays editable.
+const WRAPPER_TAGS = 'details|div|section|article|aside|figure|center|nav|header|footer|main|dl|table|blockquote|picture'
+const WRAPPER_OPEN = new RegExp(`<(?:${WRAPPER_TAGS})(?:\\s[^>]*)?>`, 'gi')
+const WRAPPER_CLOSE = new RegExp(`</(?:${WRAPPER_TAGS})\\s*>`, 'gi')
+const MAX_WRAPPER_LINES = 80
+
+function tagBalance(src) {
+  const s = src.replace(/<!--[\s\S]*?-->/g, '')
+  return (s.match(WRAPPER_OPEN) || []).length - (s.match(WRAPPER_CLOSE) || []).length
+}
+
+function mergeHtmlWrappers(spans, sourceOf) {
+  const isHtml = (sp) => sp.tokens && sp.tokens.length === 1 && sp.tokens[0].type === 'html_block'
+  const out = []
+  for (let i = 0; i < spans.length; i++) {
+    const sp = spans[i]
+    if (isHtml(sp)) {
+      let balance = tagBalance(sourceOf(sp))
+      if (balance > 0) {
+        let j = i + 1
+        while (j < spans.length && balance > 0 && spans[j].end - sp.start <= MAX_WRAPPER_LINES) {
+          if (spans[j].raw === 'frontmatter') break
+          if (isHtml(spans[j])) balance += tagBalance(sourceOf(spans[j]))
+          j++
+        }
+        if (balance <= 0 && j - 1 > i) {
+          out.push({ start: sp.start, end: spans[j - 1].end, raw: 'html' })
+          i = j - 1
+          continue
+        }
+      }
+    }
+    out.push(sp)
+  }
+  return out
+}
+
 // ---------------------------------------------------------------- public API
 
 function tokenize(text) {
@@ -556,9 +598,11 @@ export function markdownToDoc(text, schema) {
   }
   addGap(cursor, nLines)
 
+  const allSpans = mergeHtmlWrappers(spans, (sp) => text.slice(lineStarts[sp.start], lineEndOffset(sp.end - 1)))
+
   const nodes = []
   const segments = []
-  for (const sp of spans) {
+  for (const sp of allSpans) {
     const source = text.slice(lineStarts[sp.start], lineEndOffset(sp.end - 1))
     let json
     if (sp.raw) {
