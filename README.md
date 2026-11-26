@@ -23,9 +23,10 @@ Il piano di progetto e le scelte tecniche sono descritti in [PIANO.md](PIANO.md)
 
 ### Aprire i file .md con doppio clic
 
-L'installer registra Markdown RW come programma per i file `.md`, `.markdown`, `.mdown`, `.mkd`. Windows però lascia scegliere all'utente il programma predefinito:
+L'installer registra Markdown RW come programma per i file `.md`, `.markdown`, `.mdown`, `.mkd`, ma Windows lascia scegliere all'utente il programma predefinito:
 
-- dal menu **Aiuto → Apri i file .md con Markdown RW…** si apre direttamente la pagina giusta delle impostazioni di Windows (fai clic su `.md` e scegli Markdown RW);
+- la prima volta che fai doppio clic su un file `.md`, Windows chiede quale app usare: scegli **Markdown RW** e poi **Sempre**;
+- oppure dal menu **Aiuto → Apri i file .md con Markdown RW…**, che apre la pagina giusta delle impostazioni di Windows (fai clic su `.md` e scegli Markdown RW);
 - oppure: clic destro su un file `.md` → **Apri con → Scegli un'altra app → Markdown RW → Sempre**.
 
 ## Uso
@@ -97,6 +98,14 @@ npm install
 | `npm start` | Compila e avvia l'app desktop |
 | `npm test` | Test automatici (fedeltà Markdown, 652 esempi della specifica CommonMark) |
 | `npm run dist` | Crea l'installer in `release\` |
+
+Per i test end-to-end dell'app desktop (`electron .` oppure l'eseguibile installato) ci sono alcune variabili d'ambiente, ignorate nell'uso normale:
+
+| Variabile | Effetto |
+| :--- | :--- |
+| `MDRW_USER_DATA` | cartella delle impostazioni separata (per non toccare quella reale) |
+| `MDRW_E2E`, `MDRW_E2E_OUT` | esegue lo script JS indicato nella finestra (con accesso a `window.mdrwApp` e a `window.mdrw.e2eInput` per veri eventi di tastiera), salva il risultato in JSON e chiude l'app |
+| `MDRW_CAPTURE`, `MDRW_CAPTURE_DELAY`, `MDRW_CAPTURE_EXIT` | salva uno screenshot PNG della finestra dopo il ritardo indicato (ms) |
 
 Su GitHub ogni push esegue i test (GitHub Actions). Creando un tag `v…` (ad esempio `git tag v1.0.1` e `git push --tags`) viene compilato l'installer e pubblicato come *release*.
 

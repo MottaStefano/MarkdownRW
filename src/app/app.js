@@ -299,7 +299,8 @@ export class App {
       { class: 'message' },
       status.isDefault
         ? h('p', {}, '✓ Markdown RW è già l\'app predefinita per i file .md: un doppio clic su un file Markdown lo apre qui.')
-        : h('p', {}, 'Per aprire i file Markdown con un doppio clic:'),
+        : h('p', {}, 'Windows lascia scegliere a te il programma predefinito. Il modo più semplice: la prima volta che fai doppio clic su un file .md, Windows chiede quale app usare → scegli Markdown RW e poi "Sempre".'),
+      h('p', {}, 'Oppure, dalle impostazioni di Windows:'),
       h(
         'ol',
         { class: 'steps' },

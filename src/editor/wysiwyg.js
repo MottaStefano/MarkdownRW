@@ -33,7 +33,8 @@ export class WysiwygEditor {
           Enter: () => self.editSelectedAtom(),
           Tab: () => {
             // keep the focus in the editor; lists, tables and code handle Tab themselves
-            return !this.editor.isActive('listItem') && !this.editor.isActive('taskItem') && !this.editor.isActive('table')
+            const e = this.editor
+            return !e.isActive('listItem') && !e.isActive('taskItem') && !e.isActive('table') && !e.isActive('codeBlock')
           },
         }
       },

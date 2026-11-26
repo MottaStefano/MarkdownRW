@@ -404,6 +404,17 @@ function scheduleE2E(win, st) {
   })
 }
 
+// A window showing an untouched, untitled document (the start screen) can be
+// reused instead of leaving it empty behind a new window.
+function reusableWindow() {
+  for (const st of docs.values()) {
+    if (st.win.isDestroyed() || !st.ready || st.path || st.dirty || st.name !== 'Senza titolo.md') continue
+    if (st.win.webContents.isLoading()) continue
+    return st
+  }
+  return null
+}
+
 async function openFileInNewWindow(p) {
   const existing = windowForPath(p)
   if (existing) {
@@ -413,6 +424,14 @@ async function openFileInNewWindow(p) {
   }
   try {
     const doc = await readDocument(p)
+    const free = reusableWindow()
+    if (free) {
+      setDocument(free, doc)
+      free.win.webContents.send('doc:open', doc)
+      if (free.win.isMinimized()) free.win.restore()
+      free.win.focus()
+      return free.win
+    }
     return createWindow(doc)
   } catch (err) {
     dialog.showErrorBox('Impossibile aprire il file', friendlyFsError(err, p))
@@ -635,6 +654,7 @@ function registerIpc() {
     if (!st) return null
     const init = st.initial
     st.initial = null
+    st.ready = true
     return init
   })
 
@@ -922,11 +942,10 @@ function regQuery(key, value) {
 
 async function defaultAppStatus() {
   if (process.platform !== 'win32' || !app.isPackaged) return { supported: false }
+  // Only an explicit user choice counts: without it Windows 11 asks which app
+  // to use at the first double click, even if the installer registered ours.
   const base = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\.md\\'
-  const progId =
-    (await regQuery(base + 'UserChoiceLatest', 'ProgId')) ||
-    (await regQuery(base + 'UserChoice', 'ProgId')) ||
-    (await regQuery('HKCU\\Software\\Classes\\.md', null))
+  const progId = (await regQuery(base + 'UserChoiceLatest', 'ProgId')) || (await regQuery(base + 'UserChoice', 'ProgId'))
   return { supported: true, progId, isDefault: !!progId && /^MarkdownRW/i.test(progId) }
 }
 
