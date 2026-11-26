@@ -1,0 +1,138 @@
+# Guida a Markdown RW
+
+Benvenuto! **Markdown RW** serve a leggere e scrivere file Markdown (`.md`) senza dover conoscere la sintassi: puoi lavorare direttamente sul testo impaginato, come in un programma di videoscrittura, e passare al testo sorgente quando vuoi.
+
+> [!TIP]
+> Questa guida è un documento di prova: modificala liberamente per fare pratica. Non viene salvata finché non scegli **File → Salva con nome**.
+
+## Le tre viste
+
+| Vista | A cosa serve | Scorciatoia |
+| :-------------- | :------------------------------------------------------------- | :---------: |
+| **Impaginato** | Leggi e modifichi il documento già formattato (come su GitHub) | `Ctrl+1` |
+| **Sorgente** | Vedi e modifichi il testo Markdown originale | `Ctrl+2` |
+| **Affiancato** | Sorgente a sinistra, anteprima aggiornata in tempo reale a destra | `Ctrl+3` |
+
+Passando da una vista all'altra la posizione nel documento viene mantenuta.
+
+## Formattare senza conoscere la sintassi
+
+Seleziona del testo e usa la barra in alto, oppure le scorciatoie:
+
+- **Grassetto** `Ctrl+B`, *corsivo* `Ctrl+I`, <ins>sottolineato</ins> `Ctrl+U`, ~~barrato~~ `Ctrl+Maiusc+X`
+- Apice e pedice: E = mc<sup>2</sup>, H<sub>2</sub>O, CO<sub>2</sub> (`Ctrl+.` e `Ctrl+,`)
+- <mark>Evidenziato</mark> `Ctrl+Maiusc+H` e `codice in linea` `Ctrl+E`
+- Titoli dal menu **Testo normale ▾** oppure `Ctrl+Alt+1` … `Ctrl+Alt+6`
+- Link `Ctrl+K`: per aprirlo tieni premuto **Ctrl** e fai clic
+- Simboli speciali con il pulsante **Ω**: → ≤ ≥ ± × ÷ ° µ α β γ ∑ ∫ ∞ ✓ €
+
+Gli stessi pulsanti funzionano anche nella vista *Sorgente*: inseriscono la sintassi Markdown al posto tuo.
+
+### Elenchi
+
+1. Elenco numerato (`Ctrl+Maiusc+7`)
+2. Con **Tab** e **Maiusc+Tab** cambi livello
+   - Elenco puntato annidato (`Ctrl+Maiusc+8`)
+   - Un altro elemento
+3. Terzo punto
+
+Elenco di attività (`Ctrl+Maiusc+9`), con caselle cliccabili:
+
+- [x] Aprire un file Markdown
+- [x] Passare dalla vista impaginata a quella sorgente
+- [ ] Esportare il documento in PDF
+
+### Citazioni e riquadri
+
+> Una citazione normale. Si crea con il pulsante delle virgolette.
+
+> [!NOTE]
+> I riquadri stile GitHub (Nota, Suggerimento, Importante, Attenzione, Cautela) si inseriscono dal pulsante a fumetto.
+
+> [!WARNING]
+> GitHub li visualizza con lo stesso colore e la stessa icona.
+
+## Tabelle
+
+Inserisci una tabella dal pulsante **Tabella ▾** scegliendo righe e colonne. Quando il cursore è dentro una tabella, lo stesso menu permette di aggiungere o eliminare righe e colonne e di allineare il contenuto.
+
+| Elemento | Simbolo | Massa atomica |
+| :------- | :-----: | ------------: |
+| Idrogeno | H       |         1,008 |
+| Carbonio | C       |        12,011 |
+| Ossigeno | O       |        15,999 |
+
+## Formule
+
+Le formule usano la sintassi LaTeX, come su GitHub. Nel testo: $E = mc^2$, oppure $\Delta G = \Delta H - T\Delta S$. A blocco:
+
+$$
+\int_0^{\infty} e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2}
+$$
+
+Fai **doppio clic** su una formula per modificarla, con anteprima immediata.
+
+## Codice
+
+```python
+def saluta(nome: str) -> str:
+    """Restituisce un saluto."""
+    return f"Ciao, {nome}!"
+
+print(saluta("mondo"))
+```
+
+Il linguaggio del blocco si sceglie in alto a destra del blocco stesso.
+
+## Diagrammi
+
+I diagrammi [Mermaid](https://mermaid.js.org) vengono disegnati automaticamente:
+
+```mermaid
+flowchart LR
+    A[File .md] --> B{Vista}
+    B -->|Impaginato| C[Modifica visuale]
+    B -->|Sorgente| D[Testo Markdown]
+    C --> E[Esporta PDF]
+    D --> E
+```
+
+## Note a piè di pagina e altro
+
+Le note a piè di pagina[^1] sono supportate, come i contenuti HTML.
+
+<details>
+<summary>Clicca per espandere</summary>
+
+Il contenuto HTML e gli altri elementi che l'editor visuale non sa modificare compaiono come **blocchi protetti**: si vedono impaginati e si modificano con un doppio clic.
+
+</details>
+
+[^1]: Ecco una nota. Nel PDF compare in fondo al documento.
+
+## Esportare in PDF
+
+Premi il pulsante **PDF** (o `Ctrl+Maiusc+E`) e scegli:
+
+- formato della pagina: A4, A3, A5, B5, Letter, Legal, Tabloid oppure **personalizzato**;
+- orientamento verticale od orizzontale e margini;
+- carattere (come GitHub o in stile libro) e dimensione del testo;
+- numeri di pagina, titolo in alto e segnalibri (l'indice del PDF ricavato dai titoli).
+
+Per forzare un salto pagina usa **Altro ▾ → Interruzione di pagina**.
+
+## Fedeltà al file originale
+
+Quando salvi, le parti del documento che non hai toccato vengono riscritte **identiche** all'originale: Markdown RW rigenera solo i blocchi modificati. Codifica, fine riga (CRLF/LF) e righe vuote vengono conservati.
+
+## Scorciatoie utili
+
+| Azione | Tasti |
+| :--------------------- | :--------------- |
+| Nuovo / Apri / Salva | `Ctrl+N` / `Ctrl+O` / `Ctrl+S` |
+| Salva con nome | `Ctrl+Maiusc+S` |
+| Trova / Sostituisci | `Ctrl+F` / `Ctrl+H` |
+| Struttura del documento | `Ctrl+Maiusc+O` |
+| Esporta PDF / Stampa | `Ctrl+Maiusc+E` / `Ctrl+P` |
+| Ingrandisci / riduci testo | `Ctrl+più` / `Ctrl+meno` |
+| Formula | `Ctrl+Maiusc+M` |

@@ -1,0 +1,1091 @@
+// Markdown RW — Electron main process.
+const { app, BrowserWindow, ipcMain, dialog, Menu, shell, nativeTheme, session } = require('electron')
+const path = require('node:path')
+const fs = require('node:fs')
+const { fixOutlineTitles } = require('./pdf-outline.cjs')
+
+const PRELOAD = path.join(__dirname, 'preload.cjs')
+const RENDERER_DIR = path.join(__dirname, '..', 'dist', 'renderer')
+const DEV_URL = process.env.MDRW_DEV_SERVER || null
+const ICON = path.join(__dirname, 'icon.png')
+const MD_FILTERS = [
+  { name: 'Markdown', extensions: ['md', 'markdown', 'mdown', 'mkd', 'mkdn', 'mdwn', 'mdtxt', 'mdtext'] },
+  { name: 'Testo', extensions: ['txt'] },
+  { name: 'Tutti i file', extensions: ['*'] },
+]
+const IMAGE_EXT = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif', 'ico']
+
+app.setAppUserModelId('it.markdownrw.app')
+if (process.env.MDRW_USER_DATA) app.setPath('userData', process.env.MDRW_USER_DATA)
+
+// ================================================================ settings
+
+const SETTINGS_FILE = () => path.join(app.getPath('userData'), 'settings.json')
+const MAIN_KEYS = ['recent', 'windowBounds']
+let settings = {}
+
+function loadSettings() {
+  try {
+    settings = JSON.parse(fs.readFileSync(SETTINGS_FILE(), 'utf8')) || {}
+  } catch {
+    settings = {}
+  }
+  if (!Array.isArray(settings.recent)) settings.recent = []
+}
+
+function saveSettings() {
+  try {
+    fs.mkdirSync(path.dirname(SETTINGS_FILE()), { recursive: true })
+    fs.writeFileSync(SETTINGS_FILE(), JSON.stringify(settings, null, 2))
+  } catch (err) {
+    console.error('settings', err)
+  }
+}
+
+function addRecent(p) {
+  settings.recent = [p, ...settings.recent.filter((x) => x.toLowerCase() !== p.toLowerCase())].slice(0, 12)
+  saveSettings()
+  buildMenu()
+  try {
+    app.addRecentDocument(p)
+  } catch {
+    /* ignore */
+  }
+}
+
+// ================================================================ encoding
+
+const CP1252 = {
+  0x20ac: 0x80, 0x201a: 0x82, 0x0192: 0x83, 0x201e: 0x84, 0x2026: 0x85, 0x2020: 0x86, 0x2021: 0x87, 0x02c6: 0x88,
+  0x2030: 0x89, 0x0160: 0x8a, 0x2039: 0x8b, 0x0152: 0x8c, 0x017d: 0x8e, 0x2018: 0x91, 0x2019: 0x92, 0x201c: 0x93,
+  0x201d: 0x94, 0x2022: 0x95, 0x2013: 0x96, 0x2014: 0x97, 0x02dc: 0x98, 0x2122: 0x99, 0x0161: 0x9a, 0x203a: 0x9b,
+  0x0153: 0x9c, 0x017e: 0x9e, 0x0178: 0x9f,
+}
+
+function decodeBuffer(buf) {
+  if (buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf) {
+    return { text: new TextDecoder('utf-8').decode(buf.subarray(3)), bom: true, encoding: 'utf8' }
+  }
+  if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) {
+    return { text: new TextDecoder('utf-16le').decode(buf.subarray(2)), bom: true, encoding: 'utf16le' }
+  }
+  if (buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff) {
+    return { text: new TextDecoder('utf-16be').decode(buf.subarray(2)), bom: true, encoding: 'utf16be' }
+  }
+  try {
+    return { text: new TextDecoder('utf-8', { fatal: true }).decode(buf), bom: false, encoding: 'utf8' }
+  } catch {
+    return { text: new TextDecoder('windows-1252').decode(buf), bom: false, encoding: 'windows-1252' }
+  }
+}
+
+function encodeCp1252(text) {
+  const out = Buffer.alloc(text.length)
+  let n = 0
+  for (const ch of text) {
+    const c = ch.codePointAt(0)
+    if (c < 0x80 || (c >= 0xa0 && c <= 0xff)) out[n++] = c
+    else if (CP1252[c] != null) out[n++] = CP1252[c]
+    else return null
+  }
+  return out.subarray(0, n)
+}
+
+function encodeText(text, encoding, bom) {
+  if (encoding === 'windows-1252') {
+    const b = encodeCp1252(text)
+    if (b) return { buf: b, encoding }
+    return { buf: Buffer.from(text, 'utf8'), encoding: 'utf8', converted: true }
+  }
+  if (encoding === 'utf16le') return { buf: Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')]), encoding }
+  if (encoding === 'utf16be') {
+    const b = Buffer.from(text, 'utf16le')
+    b.swap16()
+    return { buf: Buffer.concat([Buffer.from([0xfe, 0xff]), b]), encoding }
+  }
+  const body = Buffer.from(text, 'utf8')
+  return { buf: bom ? Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), body]) : body, encoding: 'utf8' }
+}
+
+function friendlyFsError(err, p) {
+  const name = p ? `"${path.basename(p)}"` : 'il file'
+  switch (err && err.code) {
+    case 'EBUSY':
+    case 'EPERM':
+      return `Impossibile scrivere ${name}: è aperto in un altro programma oppure è di sola lettura.`
+    case 'EACCES':
+      return `Permesso negato per ${name}.`
+    case 'ENOENT':
+      return `${name} non esiste (forse è stato spostato o eliminato).`
+    case 'ENOSPC':
+      return 'Spazio su disco esaurito.'
+    default:
+      return String((err && err.message) || err)
+  }
+}
+
+async function readDocument(p) {
+  const stat = await fs.promises.stat(p)
+  if (!stat.isFile()) throw Object.assign(new Error('Non è un file'), { code: 'EISDIR' })
+  if (stat.size > 50 * 1024 * 1024) throw new Error('Il file è troppo grande (oltre 50 MB).')
+  const buf = await fs.promises.readFile(p)
+  const d = decodeBuffer(buf)
+  return { path: p, name: path.basename(p), text: d.text, bom: d.bom, encoding: d.encoding }
+}
+
+// ================================================================ windows & document state
+
+const docs = new Map() // webContents.id -> state
+
+function stateFor(sender) {
+  return docs.get(sender.id)
+}
+
+function samePath(a, b) {
+  return !!a && !!b && path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase()
+}
+
+function windowForPath(p) {
+  for (const st of docs.values()) if (samePath(st.path, p) && !st.win.isDestroyed()) return st.win
+  return null
+}
+
+function updateTitle(st) {
+  if (!st || st.win.isDestroyed()) return
+  st.win.setTitle(`${st.dirty ? '● ' : ''}${st.name} — Markdown RW`)
+}
+
+function setDocument(st, doc) {
+  unwatch(st)
+  st.path = doc.path || null
+  st.name = doc.name || (doc.path ? path.basename(doc.path) : 'Senza titolo.md')
+  st.encoding = doc.encoding || 'utf8'
+  st.bom = !!doc.bom
+  st.lastText = doc.text
+  st.dirty = false
+  if (st.path) {
+    watch(st)
+    addRecent(st.path)
+  }
+  updateTitle(st)
+}
+
+function watch(st) {
+  if (!st.path) return
+  const p = st.path
+  st.watching = p
+  fs.watchFile(p, { interval: 1000 }, async (curr, prev) => {
+    if (st.watching !== p || st.win.isDestroyed()) return
+    if (curr.mtimeMs === prev.mtimeMs && curr.size === prev.size) return
+    if (!curr.mtimeMs) return // file deleted or renamed
+    try {
+      const doc = await readDocument(p)
+      if (doc.text === st.lastText) return
+      st.lastText = doc.text
+      st.encoding = doc.encoding
+      st.bom = doc.bom
+      st.win.webContents.send('doc:external-change', doc)
+    } catch {
+      /* file temporarily unavailable */
+    }
+  })
+}
+
+function unwatch(st) {
+  if (st.watching) fs.unwatchFile(st.watching)
+  st.watching = null
+}
+
+function loadPage(win, page) {
+  if (DEV_URL) return win.loadURL(DEV_URL.replace(/\/$/, '') + '/' + page)
+  return win.loadFile(path.join(RENDERER_DIR, page))
+}
+
+function secureWebContents(wc) {
+  wc.on('will-navigate', (e, url) => {
+    if (DEV_URL && url.startsWith(DEV_URL)) return
+    e.preventDefault()
+  })
+  wc.setWindowOpenHandler(({ url }) => {
+    if (/^https?:|^mailto:/i.test(url)) shell.openExternal(url)
+    return { action: 'deny' }
+  })
+}
+
+function saveBounds(win) {
+  if (win.isDestroyed() || win.isMinimized()) return
+  const maximized = win.isMaximized()
+  const b = maximized ? settings.windowBounds || win.getNormalBounds() : win.getBounds()
+  settings.windowBounds = { ...b, maximized }
+  saveSettings()
+}
+
+function createWindow(initial = null) {
+  const b = settings.windowBounds || {}
+  const others = BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed() && w.isVisible())
+  const offset = others.length ? 26 * Math.min(others.length, 8) : 0
+  const win = new BrowserWindow({
+    width: b.width || 1200,
+    height: b.height || 860,
+    x: b.x != null ? b.x + offset : undefined,
+    y: b.y != null ? b.y + offset : undefined,
+    minWidth: 640,
+    minHeight: 420,
+    show: false,
+    title: 'Markdown RW',
+    icon: fs.existsSync(ICON) ? ICON : undefined,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0d1117' : '#ffffff',
+    webPreferences: {
+      preload: PRELOAD,
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: settings.spellcheck !== false,
+    },
+  })
+  const id = win.webContents.id
+  const st = {
+    win,
+    id,
+    path: null,
+    name: 'Senza titolo.md',
+    dirty: false,
+    encoding: 'utf8',
+    bom: false,
+    lastText: null,
+    initial,
+    forceClose: false,
+  }
+  docs.set(id, st)
+  if (initial && initial.path) setDocument(st, initial)
+  else if (initial && initial.guide) st.name = 'Guida a Markdown RW.md'
+  updateTitle(st)
+
+  if (b.maximized && !others.length) win.maximize()
+  win.once('ready-to-show', () => win.show())
+  secureWebContents(win.webContents)
+  setupContextMenu(win)
+
+  let boundsTimer = null
+  const onBounds = () => {
+    clearTimeout(boundsTimer)
+    boundsTimer = setTimeout(() => saveBounds(win), 400)
+  }
+  win.on('resize', onBounds)
+  win.on('move', onBounds)
+  win.on('close', (e) => {
+    saveBounds(win)
+    if (st.forceClose || !st.dirty) return
+    e.preventDefault()
+    const choice = dialog.showMessageBoxSync(win, {
+      type: 'warning',
+      buttons: ['Salva', 'Non salvare', 'Annulla'],
+      defaultId: 0,
+      cancelId: 2,
+      noLink: true,
+      title: 'Markdown RW',
+      message: `Salvare le modifiche a "${st.name}"?`,
+      detail: 'Se non le salvi, andranno perse.',
+    })
+    if (choice === 0) win.webContents.send('app:save-and-close')
+    else if (choice === 1) {
+      st.forceClose = true
+      win.close()
+    }
+  })
+  win.on('closed', () => {
+    unwatch(st)
+    docs.delete(id)
+  })
+
+  loadPage(win, 'index.html')
+  if (process.env.MDRW_CAPTURE) scheduleCapture(win)
+  if (process.env.MDRW_E2E) scheduleE2E(win, st)
+  return win
+}
+
+// Automated end-to-end tests: runs a script inside the window and writes its result.
+function scheduleE2E(win, st) {
+  win.webContents.once('did-finish-load', () => {
+    setTimeout(async () => {
+      let result
+      try {
+        result = await win.webContents.executeJavaScript(fs.readFileSync(process.env.MDRW_E2E, 'utf8'), true)
+      } catch (err) {
+        result = { error: String((err && err.stack) || err) }
+      }
+      fs.writeFileSync(process.env.MDRW_E2E_OUT, JSON.stringify(result, null, 2))
+      st.forceClose = true
+      app.exit(0)
+    }, 1500)
+  })
+}
+
+async function openFileInNewWindow(p) {
+  const existing = windowForPath(p)
+  if (existing) {
+    if (existing.isMinimized()) existing.restore()
+    existing.focus()
+    return existing
+  }
+  try {
+    const doc = await readDocument(p)
+    return createWindow(doc)
+  } catch (err) {
+    dialog.showErrorBox('Impossibile aprire il file', friendlyFsError(err, p))
+    return null
+  }
+}
+
+function filesFromArgv(argv, cwd) {
+  const args = argv.slice(app.isPackaged ? 1 : 2)
+  const out = []
+  for (const a of args) {
+    if (!a || a.startsWith('-')) continue
+    const p = path.resolve(cwd || process.cwd(), a)
+    try {
+      if (fs.statSync(p).isFile()) out.push(p)
+    } catch {
+      /* not a file */
+    }
+  }
+  return out
+}
+
+// ================================================================ context menu / spellcheck
+
+function setupContextMenu(win) {
+  win.webContents.on('context-menu', (_e, params) => {
+    const items = []
+    if (params.misspelledWord) {
+      for (const s of params.dictionarySuggestions.slice(0, 6)) {
+        items.push({ label: s, click: () => win.webContents.replaceMisspelling(s) })
+      }
+      if (!params.dictionarySuggestions.length) items.push({ label: 'Nessun suggerimento', enabled: false })
+      items.push({
+        label: 'Aggiungi al dizionario',
+        click: () => win.webContents.session.addWordToSpellCheckerDictionary(params.misspelledWord),
+      })
+      items.push({ type: 'separator' })
+    }
+    if (params.isEditable) {
+      items.push(
+        { label: 'Taglia', role: 'cut', enabled: params.editFlags.canCut },
+        { label: 'Copia', role: 'copy', enabled: params.editFlags.canCopy },
+        { label: 'Incolla', role: 'paste', enabled: params.editFlags.canPaste },
+        { label: 'Incolla come testo semplice', role: 'pasteAndMatchStyle', enabled: params.editFlags.canPaste },
+        { type: 'separator' },
+        { label: 'Seleziona tutto', role: 'selectAll' },
+      )
+    } else if (params.selectionText) {
+      items.push({ label: 'Copia', role: 'copy' })
+    }
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: win })
+  })
+}
+
+function setupSpellchecker() {
+  try {
+    session.defaultSession.setSpellCheckerEnabled(settings.spellcheck !== false)
+    const available = session.defaultSession.availableSpellCheckerLanguages || []
+    const wanted = ['it-IT', 'it', 'en-US', 'en-GB'].filter((l) => !available.length || available.includes(l))
+    if (wanted.length) session.defaultSession.setSpellCheckerLanguages(wanted.slice(0, 2))
+  } catch {
+    /* the OS spellchecker is used on Windows */
+  }
+}
+
+// ================================================================ PDF & print
+
+const printJobs = new Map()
+const printWaiters = new Map()
+
+const PAGE_SIZES = { A3: [297, 420], A4: [210, 297], A5: [148, 210], B5: [176, 250], Letter: [215.9, 279.4], Legal: [215.9, 355.6], Tabloid: [279.4, 431.8] }
+
+async function withPrintWindow(job, fn) {
+  const pw = new BrowserWindow({
+    show: false,
+    width: 1000,
+    height: 1300,
+    webPreferences: { preload: PRELOAD, contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
+  })
+  const id = pw.webContents.id
+  secureWebContents(pw.webContents)
+  printJobs.set(id, job)
+  try {
+    const ready = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Tempo scaduto durante la preparazione del documento.')), 90000)
+      printWaiters.set(id, (info) => {
+        clearTimeout(timer)
+        if (info && info.ok === false) reject(new Error(info.error || 'Errore di impaginazione'))
+        else resolve(info || {})
+      })
+    })
+    await loadPage(pw, 'print.html')
+    const info = await ready
+    return await fn(pw, info)
+  } finally {
+    printJobs.delete(id)
+    printWaiters.delete(id)
+    if (!pw.isDestroyed()) pw.destroy()
+  }
+}
+
+function pdfOptions(job) {
+  const g = job.geometry
+  const o = job.options || {}
+  const inch = (mm) => Math.max(0, mm) / 25.4
+  const small = 'font-family:Segoe UI,Arial,sans-serif;font-size:8pt;color:#6e7781;width:100%;'
+  return {
+    pageSize: { width: inch(g.width), height: inch(g.height) },
+    landscape: false,
+    margins: { top: inch(g.margins.top), bottom: inch(g.margins.bottom), left: inch(g.margins.left), right: inch(g.margins.right) },
+    printBackground: o.background !== false,
+    displayHeaderFooter: !!(o.pageNumbers || o.headerTitle),
+    headerTemplate: o.headerTitle
+      ? `<div style="${small}padding:0 ${g.margins.right}mm 0 ${g.margins.left}mm;text-align:right;"><span class="title"></span></div>`
+      : '<span></span>',
+    footerTemplate: o.pageNumbers
+      ? `<div style="${small}text-align:center;">Pagina <span class="pageNumber"></span> di <span class="totalPages"></span></div>`
+      : '<span></span>',
+    generateDocumentOutline: o.outline !== false,
+    generateTaggedPDF: true,
+    preferCSSPageSize: false,
+  }
+}
+
+function renderPdf(job) {
+  return withPrintWindow(job, async (pw, info) => {
+    const data = await pw.webContents.printToPDF(pdfOptions(job))
+    return job.options && job.options.outline === false ? data : fixOutlineTitles(data, info.headings)
+  })
+}
+
+function printJob(job) {
+  const g = job.geometry
+  const px = (mm) => Math.round((mm * 96) / 25.4)
+  return withPrintWindow(
+    job,
+    (pw) =>
+      new Promise((resolve) => {
+        pw.webContents.print(
+          {
+            silent: false,
+            printBackground: job.options.background !== false,
+            pageSize: { width: Math.round(g.width * 1000), height: Math.round(g.height * 1000) },
+            margins: { marginType: 'custom', top: px(g.margins.top), bottom: px(g.margins.bottom), left: px(g.margins.left), right: px(g.margins.right) },
+          },
+          (success, reason) => resolve(success || reason === 'cancelled' ? { ok: true } : { ok: false, error: reason }),
+        )
+      }),
+  )
+}
+
+// ================================================================ IPC
+
+function senderWindow(e) {
+  return BrowserWindow.fromWebContents(e.sender)
+}
+
+function relativeForDoc(st, target) {
+  if (!st.path) return target.replace(/\\/g, '/')
+  const rel = path.relative(path.dirname(st.path), target)
+  if (!rel || path.isAbsolute(rel) || /^[a-zA-Z]:/.test(rel)) return target.replace(/\\/g, '/')
+  return rel.split(path.sep).join('/')
+}
+
+function imageFolderFor(st, folder) {
+  let f = String(folder || 'images').trim()
+  if (!f || path.isAbsolute(f) || f.split(/[\\/]/).includes('..')) f = 'images'
+  return path.join(path.dirname(st.path), f)
+}
+
+async function uniquePath(dir, base, ext) {
+  let p = path.join(dir, `${base}.${ext}`)
+  for (let i = 2; fs.existsSync(p); i++) p = path.join(dir, `${base}-${i}.${ext}`)
+  return p
+}
+
+function stamp() {
+  const d = new Date()
+  const z = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`
+}
+
+async function writeDocument(st, p, payload) {
+  const enc = encodeText(payload.text, payload.encoding || st.encoding, payload.bom)
+  try {
+    await fs.promises.writeFile(p, enc.buf)
+  } catch (err) {
+    return { ok: false, error: friendlyFsError(err, p) }
+  }
+  const changedPath = !samePath(st.path, p)
+  if (changedPath) unwatch(st)
+  st.path = p
+  st.name = path.basename(p)
+  st.encoding = enc.encoding
+  st.bom = !!payload.bom
+  st.lastText = payload.text
+  st.dirty = false
+  if (changedPath) watch(st)
+  addRecent(p)
+  updateTitle(st)
+  return { ok: true, path: p, name: st.name, encoding: enc.encoding, converted: !!enc.converted }
+}
+
+async function saveAs(e, payload) {
+  const st = stateFor(e.sender)
+  const win = senderWindow(e)
+  const dir = st.path ? path.dirname(st.path) : settings.lastDir || app.getPath('documents')
+  const name = st.path ? path.basename(st.path) : payload.suggestedName || 'Senza titolo.md'
+  const res = await dialog.showSaveDialog(win, { title: 'Salva con nome', defaultPath: path.join(dir, name), filters: MD_FILTERS })
+  if (res.canceled || !res.filePath) return { ok: false, canceled: true }
+  let p = res.filePath
+  if (!path.extname(p)) p += '.md'
+  settings.lastDir = path.dirname(p)
+  return writeDocument(st, p, payload)
+}
+
+function registerIpc() {
+  ipcMain.handle('doc:initial', (e) => {
+    const st = stateFor(e.sender)
+    if (!st) return null
+    const init = st.initial
+    st.initial = null
+    return init
+  })
+
+  ipcMain.handle('doc:open-dialog', async (e, opts = {}) => {
+    const st = stateFor(e.sender)
+    const res = await dialog.showOpenDialog(senderWindow(e), {
+      title: 'Apri',
+      defaultPath: st.path ? path.dirname(st.path) : settings.lastDir || app.getPath('documents'),
+      filters: MD_FILTERS,
+      properties: ['openFile', 'multiSelections'],
+    })
+    if (res.canceled || !res.filePaths.length) return null
+    settings.lastDir = path.dirname(res.filePaths[0])
+    let result = null
+    for (const [i, p] of res.filePaths.entries()) {
+      if (i === 0 && opts.reuse && !windowForPath(p)) {
+        try {
+          const doc = await readDocument(p)
+          setDocument(st, doc)
+          result = doc
+        } catch (err) {
+          return { error: friendlyFsError(err, p) }
+        }
+      } else {
+        await openFileInNewWindow(p)
+      }
+    }
+    return result
+  })
+
+  ipcMain.handle('doc:open-path', async (e, p, opts = {}) => {
+    const st = stateFor(e.sender)
+    if (typeof p !== 'string' || !p) return null
+    if (opts.reload) {
+      if (!st.path) return null
+      try {
+        const doc = await readDocument(st.path)
+        setDocument(st, doc)
+        return doc
+      } catch (err) {
+        return { error: friendlyFsError(err, st.path) }
+      }
+    }
+    const existing = windowForPath(p)
+    if (existing) {
+      if (existing.webContents.id !== e.sender.id) existing.focus()
+      return null
+    }
+    if (opts.reuse) {
+      try {
+        const doc = await readDocument(p)
+        setDocument(st, doc)
+        return doc
+      } catch (err) {
+        return { error: friendlyFsError(err, p) }
+      }
+    }
+    await openFileInNewWindow(p)
+    return null
+  })
+
+  ipcMain.handle('doc:save', async (e, payload) => {
+    const st = stateFor(e.sender)
+    if (!st.path) return saveAs(e, payload)
+    return writeDocument(st, st.path, payload)
+  })
+
+  ipcMain.handle('doc:save-as', (e, payload) => saveAs(e, payload))
+
+  ipcMain.on('doc:dirty', (e, dirty) => {
+    const st = stateFor(e.sender)
+    if (!st) return
+    st.dirty = !!dirty
+    updateTitle(st)
+  })
+
+  ipcMain.on('doc:info', (e, info) => {
+    const st = stateFor(e.sender)
+    if (!st || st.path || !info || typeof info.name !== 'string') return
+    st.name = info.name.slice(0, 200)
+    updateTitle(st)
+  })
+
+  ipcMain.handle('win:new', async (_e, arg) => {
+    if (arg && typeof arg.path === 'string') await openFileInNewWindow(arg.path)
+    else createWindow(arg && arg.guide ? { guide: true } : null)
+  })
+
+  ipcMain.on('win:close-confirmed', (e) => {
+    const st = stateFor(e.sender)
+    if (!st) return
+    st.forceClose = true
+    st.win.close()
+  })
+
+  ipcMain.handle('pdf:export', async (e, job) => {
+    const st = stateFor(e.sender)
+    const base = st.path ? st.path.replace(/\.[^.\\/]+$/, '') : path.join(settings.lastDir || app.getPath('documents'), (job.suggestedName || 'documento.pdf').replace(/\.pdf$/i, ''))
+    const res = await dialog.showSaveDialog(senderWindow(e), {
+      title: 'Esporta in PDF',
+      defaultPath: base + '.pdf',
+      filters: [{ name: 'PDF', extensions: ['pdf'] }],
+    })
+    if (res.canceled || !res.filePath) return { ok: false, canceled: true }
+    try {
+      const data = await renderPdf(job)
+      await fs.promises.writeFile(res.filePath, data)
+    } catch (err) {
+      return { ok: false, error: friendlyFsError(err, res.filePath) }
+    }
+    if (job.options && job.options.openAfter) shell.openPath(res.filePath)
+    return { ok: true, path: res.filePath }
+  })
+
+  ipcMain.handle('pdf:print', async (_e, job) => {
+    try {
+      return await printJob(job)
+    } catch (err) {
+      return { ok: false, error: String(err.message || err) }
+    }
+  })
+
+  ipcMain.handle('print:job', (e) => printJobs.get(e.sender.id) || null)
+  ipcMain.on('print:ready', (e, info) => {
+    const w = printWaiters.get(e.sender.id)
+    if (w) w(info)
+  })
+
+  ipcMain.handle('html:export', async (e, { html, suggestedName }) => {
+    const st = stateFor(e.sender)
+    const base = st.path ? st.path.replace(/\.[^.\\/]+$/, '') + '.html' : path.join(settings.lastDir || app.getPath('documents'), suggestedName || 'documento.html')
+    const res = await dialog.showSaveDialog(senderWindow(e), { title: 'Esporta in HTML', defaultPath: base, filters: [{ name: 'Pagina web', extensions: ['html'] }] })
+    if (res.canceled || !res.filePath) return { ok: false, canceled: true }
+    try {
+      await fs.promises.writeFile(res.filePath, html, 'utf8')
+    } catch (err) {
+      return { ok: false, error: friendlyFsError(err, res.filePath) }
+    }
+    return { ok: true, path: res.filePath }
+  })
+
+  ipcMain.handle('image:pick', async (e) => {
+    const st = stateFor(e.sender)
+    const res = await dialog.showOpenDialog(senderWindow(e), {
+      title: 'Scegli un\'immagine',
+      defaultPath: st.path ? path.dirname(st.path) : app.getPath('pictures'),
+      filters: [{ name: 'Immagini', extensions: IMAGE_EXT }, { name: 'Tutti i file', extensions: ['*'] }],
+      properties: ['openFile'],
+    })
+    if (res.canceled || !res.filePaths.length) return null
+    return relativeForDoc(st, res.filePaths[0])
+  })
+
+  ipcMain.handle('file:pick', async (e) => {
+    const st = stateFor(e.sender)
+    const res = await dialog.showOpenDialog(senderWindow(e), {
+      title: 'Scegli il file da collegare',
+      defaultPath: st.path ? path.dirname(st.path) : app.getPath('documents'),
+      filters: MD_FILTERS,
+      properties: ['openFile'],
+    })
+    if (res.canceled || !res.filePaths.length) return null
+    return relativeForDoc(st, res.filePaths[0])
+  })
+
+  ipcMain.handle('image:save-pasted', async (e, { bytes, ext, folder }) => {
+    const st = stateFor(e.sender)
+    if (!st.path) return { error: 'Salva prima il documento.' }
+    try {
+      const dir = imageFolderFor(st, folder)
+      await fs.promises.mkdir(dir, { recursive: true })
+      const safeExt = IMAGE_EXT.includes(String(ext).toLowerCase()) ? String(ext).toLowerCase() : 'png'
+      const p = await uniquePath(dir, `immagine-${stamp()}`, safeExt)
+      await fs.promises.writeFile(p, Buffer.from(bytes))
+      return { relPath: relativeForDoc(st, p) }
+    } catch (err) {
+      return { error: friendlyFsError(err) }
+    }
+  })
+
+  ipcMain.handle('image:import', async (e, { path: src, folder }) => {
+    const st = stateFor(e.sender)
+    if (!st.path || typeof src !== 'string') return null
+    const docDir = path.dirname(st.path)
+    const rel = path.relative(docDir, src)
+    if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) return { relPath: rel.split(path.sep).join('/') }
+    try {
+      const dir = imageFolderFor(st, folder)
+      await fs.promises.mkdir(dir, { recursive: true })
+      const ext = path.extname(src).slice(1).toLowerCase() || 'png'
+      const base = path.basename(src, path.extname(src)).replace(/[^\w\-. ]+/g, '_') || 'immagine'
+      const p = await uniquePath(dir, base, ext)
+      await fs.promises.copyFile(src, p)
+      return { relPath: relativeForDoc(st, p) }
+    } catch (err) {
+      return { error: friendlyFsError(err, src) }
+    }
+  })
+
+  ipcMain.handle('settings:get', () => ({ ...settings }))
+  ipcMain.handle('settings:set', (_e, s) => {
+    if (!s || typeof s !== 'object') return settings
+    for (const [k, v] of Object.entries(s)) if (!MAIN_KEYS.includes(k)) settings[k] = v
+    saveSettings()
+    try {
+      session.defaultSession.setSpellCheckerEnabled(settings.spellcheck !== false)
+    } catch {
+      /* ignore */
+    }
+    return settings
+  })
+
+  ipcMain.on('app:native-theme', (_e, theme) => {
+    if (['system', 'light', 'dark'].includes(theme)) nativeTheme.themeSource = theme
+  })
+
+  ipcMain.handle('app:open-external', (_e, url) => {
+    if (typeof url === 'string' && /^(https?:|mailto:|tel:)/i.test(url)) return shell.openExternal(url)
+    return null
+  })
+
+  ipcMain.handle('app:open-local', async (e, p) => {
+    if (typeof p !== 'string' || !fs.existsSync(p)) {
+      dialog.showMessageBox(senderWindow(e), { type: 'info', message: 'Il file collegato non esiste.', detail: String(p) })
+      return null
+    }
+    const ext = path.extname(p).slice(1).toLowerCase()
+    const blocked = ['exe', 'bat', 'cmd', 'com', 'msi', 'ps1', 'vbs', 'vbe', 'js', 'jse', 'wsf', 'wsh', 'scr', 'lnk', 'hta', 'cpl', 'msc', 'jar', 'reg', 'pif', 'appref-ms', 'url']
+    if (blocked.includes(ext)) {
+      dialog.showMessageBox(senderWindow(e), { type: 'warning', message: 'Per sicurezza i programmi collegati nel documento non vengono avviati.', detail: p })
+      return null
+    }
+    return shell.openPath(p)
+  })
+
+  ipcMain.handle('app:show-in-folder', (e) => {
+    const st = stateFor(e.sender)
+    if (st && st.path) shell.showItemInFolder(st.path)
+  })
+
+  ipcMain.handle('app:info', () => ({ version: app.getVersion(), desktop: true, electron: process.versions.electron }))
+}
+
+// ================================================================ menu
+
+function buildMenu() {
+  const send = (id, arg) => (_item, win) => {
+    const w = win || BrowserWindow.getFocusedWindow()
+    if (w && !w.isDestroyed()) w.webContents.send('menu', id, arg)
+  }
+  const cmd = (label, id, accelerator, arg) => ({ label, click: send(id, arg), accelerator })
+  // formatting shortcuts are handled by the editors themselves: only shown in the menu
+  const fmt = (label, id, accelerator, arg) => ({ label, click: send(id, arg), accelerator, registerAccelerator: false })
+  const sep = { type: 'separator' }
+  const recent = settings.recent || []
+  const theme = settings.theme || 'system'
+
+  const template = [
+    {
+      label: '&File',
+      submenu: [
+        cmd('Nuovo', 'new', 'CmdOrCtrl+N'),
+        cmd('Apri…', 'open', 'CmdOrCtrl+O'),
+        {
+          label: 'Apri recenti',
+          submenu: recent.length
+            ? [
+                ...recent.map((p) => ({ label: p.replace(/&/g, '&&'), click: send('openRecent', p) })),
+                sep,
+                {
+                  label: 'Cancella elenco',
+                  click: () => {
+                    settings.recent = []
+                    saveSettings()
+                    buildMenu()
+                  },
+                },
+              ]
+            : [{ label: 'Nessun file recente', enabled: false }],
+        },
+        sep,
+        cmd('Salva', 'save', 'CmdOrCtrl+S'),
+        cmd('Salva con nome…', 'saveAs', 'CmdOrCtrl+Shift+S'),
+        cmd('Ricarica dal disco', 'reload'),
+        sep,
+        cmd('Esporta in PDF…', 'exportPdf', 'CmdOrCtrl+Shift+E'),
+        cmd('Esporta in HTML…', 'exportHtml'),
+        cmd('Copia come testo formattato (per Word / e-mail)', 'copyHtml'),
+        cmd('Stampa…', 'print', 'CmdOrCtrl+P'),
+        sep,
+        {
+          label: 'Mostra nella cartella',
+          click: (_i, win) => {
+            const st = win && docs.get(win.webContents.id)
+            if (st && st.path) shell.showItemInFolder(st.path)
+          },
+        },
+        cmd('Impostazioni…', 'settings'),
+        sep,
+        { label: 'Chiudi finestra', role: 'close', accelerator: 'CmdOrCtrl+W' },
+        { label: 'Esci', role: 'quit', accelerator: 'CmdOrCtrl+Q' },
+      ],
+    },
+    {
+      label: '&Modifica',
+      submenu: [
+        fmt('Annulla', 'undo', 'CmdOrCtrl+Z'),
+        fmt('Ripeti', 'redo', 'CmdOrCtrl+Y'),
+        sep,
+        { label: 'Taglia', role: 'cut' },
+        { label: 'Copia', role: 'copy' },
+        { label: 'Incolla', role: 'paste' },
+        { label: 'Incolla come testo semplice', role: 'pasteAndMatchStyle', accelerator: 'CmdOrCtrl+Shift+V' },
+        { label: 'Seleziona tutto', role: 'selectAll' },
+        sep,
+        cmd('Trova…', 'find', 'CmdOrCtrl+F'),
+        cmd('Sostituisci…', 'replace', 'CmdOrCtrl+H'),
+        cmd('Trova successivo', 'findNext', 'F3'),
+        cmd('Trova precedente', 'findPrev', 'Shift+F3'),
+      ],
+    },
+    {
+      label: 'F&ormato',
+      submenu: [
+        fmt('Grassetto', 'bold', 'CmdOrCtrl+B'),
+        fmt('Corsivo', 'italic', 'CmdOrCtrl+I'),
+        fmt('Sottolineato', 'underline', 'CmdOrCtrl+U'),
+        fmt('Barrato', 'strike', 'CmdOrCtrl+Shift+X'),
+        fmt('Apice', 'superscript', 'CmdOrCtrl+.'),
+        fmt('Pedice', 'subscript', 'CmdOrCtrl+,'),
+        fmt('Evidenziato', 'highlight', 'CmdOrCtrl+Shift+H'),
+        fmt('Codice in linea', 'code', 'CmdOrCtrl+E'),
+        sep,
+        fmt('Testo normale', 'heading', 'CmdOrCtrl+Alt+0', 0),
+        ...[1, 2, 3, 4, 5, 6].map((n) => fmt(`Titolo ${n}`, 'heading', `CmdOrCtrl+Alt+${n}`, n)),
+        sep,
+        fmt('Elenco puntato', 'bulletList', 'CmdOrCtrl+Shift+8'),
+        fmt('Elenco numerato', 'orderedList', 'CmdOrCtrl+Shift+7'),
+        fmt('Elenco di attività', 'taskList', 'CmdOrCtrl+Shift+9'),
+        fmt('Aumenta rientro', 'indent'),
+        fmt('Riduci rientro', 'outdent'),
+        sep,
+        fmt('Citazione', 'blockquote', 'CmdOrCtrl+Shift+B'),
+        fmt('Blocco di codice', 'codeBlock', 'CmdOrCtrl+Alt+C'),
+        sep,
+        fmt('Cancella formattazione', 'clearFormatting'),
+      ],
+    },
+    {
+      label: '&Inserisci',
+      submenu: [
+        fmt('Link…', 'link', 'CmdOrCtrl+K'),
+        cmd('Immagine…', 'image'),
+        cmd('Tabella', 'table'),
+        cmd('Formula nel testo…', 'math', 'CmdOrCtrl+Shift+M'),
+        cmd('Formula a blocco…', 'mathBlock'),
+        cmd('Simbolo…', 'symbols'),
+        sep,
+        {
+          label: 'Riquadro',
+          submenu: [
+            ['note', 'Nota'],
+            ['tip', 'Suggerimento'],
+            ['important', 'Importante'],
+            ['warning', 'Attenzione'],
+            ['caution', 'Cautela'],
+          ].map(([id, label]) => fmt(label, 'alert', undefined, id)),
+        },
+        fmt('Linea orizzontale', 'hr'),
+        fmt('Interruzione di pagina', 'pageBreak'),
+      ],
+    },
+    {
+      label: '&Visualizza',
+      submenu: [
+        cmd('Impaginato', 'mode', 'CmdOrCtrl+1', 'wysiwyg'),
+        cmd('Sorgente', 'mode', 'CmdOrCtrl+2', 'source'),
+        cmd('Affiancato', 'mode', 'CmdOrCtrl+3', 'split'),
+        sep,
+        cmd('Struttura del documento', 'toggleOutline', 'CmdOrCtrl+Shift+O'),
+        cmd('Sola lettura', 'toggleReadOnly'),
+        sep,
+        cmd('Ingrandisci testo', 'zoomIn', 'CmdOrCtrl+Plus'),
+        cmd('Riduci testo', 'zoomOut', 'CmdOrCtrl+-'),
+        cmd('Dimensione normale', 'zoomReset', 'CmdOrCtrl+0'),
+        sep,
+        {
+          label: 'Tema',
+          submenu: [
+            ['system', 'Come il sistema'],
+            ['light', 'Chiaro'],
+            ['dark', 'Scuro'],
+          ].map(([id, label]) => ({
+            label,
+            type: 'radio',
+            checked: theme === id,
+            click: (_i, win) => {
+              settings.theme = id
+              saveSettings()
+              nativeTheme.themeSource = id
+              for (const st of docs.values()) st.win.webContents.send('menu', 'theme', id)
+              buildMenu()
+            },
+          })),
+        },
+        sep,
+        { label: 'Schermo intero', role: 'togglefullscreen' },
+        { label: 'Strumenti per sviluppatori', role: 'toggleDevTools', accelerator: 'CmdOrCtrl+Shift+I' },
+      ],
+    },
+    {
+      label: '&Aiuto',
+      submenu: [
+        cmd('Guida a Markdown RW', 'guide', 'F1'),
+        {
+          label: 'Sintassi Markdown di GitHub (sito web)',
+          click: () => shell.openExternal('https://docs.github.com/it/get-started/writing-on-github/getting-started-with-writing-and-formatting-on-github/basic-writing-and-formatting-syntax'),
+        },
+        sep,
+        cmd('Informazioni su Markdown RW', 'about'),
+      ],
+    },
+  ]
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+}
+
+// ================================================================ command line export & debug capture
+
+function parseCli(argv) {
+  const args = argv.slice(app.isPackaged ? 1 : 2)
+  const i = args.indexOf('--export-pdf')
+  if (i < 0) return null
+  const get = (flag) => {
+    const k = args.indexOf(flag)
+    return k >= 0 ? args[k + 1] : null
+  }
+  const input = args[i + 1]
+  return {
+    input: input ? path.resolve(input) : null,
+    output: get('--out') ? path.resolve(get('--out')) : null,
+    page: get('--page') || 'A4',
+    landscape: args.includes('--landscape'),
+    margin: Number(get('--margin') || 20),
+    font: args.includes('--serif') ? 'serif' : 'sans',
+    fontSize: Number(get('--font-size') || 11),
+    pageNumbers: !args.includes('--no-page-numbers'),
+    outline: !args.includes('--no-outline'),
+  }
+}
+
+async function runCli(cli) {
+  try {
+    if (!cli.input) throw new Error('Uso: "Markdown RW" --export-pdf file.md [--out file.pdf] [--page A4|A3|A5|B5|Letter|Legal|Tabloid|LxAmm] [--landscape] [--margin mm] [--serif] [--font-size pt]')
+    const doc = await readDocument(cli.input)
+    let size = PAGE_SIZES[cli.page]
+    const custom = /^(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)(?:mm)?$/i.exec(cli.page)
+    if (custom) size = [Number(custom[1]), Number(custom[2])]
+    if (!size) throw new Error('Formato pagina sconosciuto: ' + cli.page)
+    let [w, h] = size
+    if (cli.landscape) [w, h] = [h, w]
+    const m = cli.margin
+    const options = {
+      background: true,
+      pageNumbers: cli.pageNumbers,
+      headerTitle: false,
+      outline: cli.outline,
+      font: cli.font,
+      fontSize: cli.fontSize,
+      frontMatter: false,
+    }
+    const job = {
+      markdown: doc.text,
+      baseUrl: require('node:url').pathToFileURL(path.dirname(cli.input) + path.sep).href,
+      title: path.basename(cli.input).replace(/\.[^.]+$/, ''),
+      options,
+      geometry: { width: w, height: h, margins: { top: m, right: m, bottom: Math.max(m, cli.pageNumbers ? 14 : 0), left: m } },
+    }
+    const data = await renderPdf(job)
+    const out = cli.output || cli.input.replace(/\.[^.\\/]+$/, '') + '.pdf'
+    await fs.promises.writeFile(out, data)
+    console.log('PDF creato: ' + out)
+    app.exit(0)
+  } catch (err) {
+    console.error('Errore: ' + (err.message || err))
+    app.exit(1)
+  }
+}
+
+function scheduleCapture(win) {
+  win.webContents.once('did-finish-load', () => {
+    setTimeout(async () => {
+      try {
+        const img = await win.webContents.capturePage()
+        fs.writeFileSync(process.env.MDRW_CAPTURE, img.toPNG())
+      } catch (err) {
+        console.error('capture failed', err)
+      }
+      if (process.env.MDRW_CAPTURE_EXIT) app.exit(0)
+    }, Number(process.env.MDRW_CAPTURE_DELAY || 2500))
+  })
+}
+
+// ================================================================ startup
+
+const cli = parseCli(process.argv)
+const gotLock = cli ? true : app.requestSingleInstanceLock()
+if (!gotLock) app.quit()
+
+app.on('second-instance', async (_e, argv, cwd) => {
+  const files = filesFromArgv(argv, cwd)
+  if (files.length) {
+    for (const f of files) await openFileInNewWindow(f)
+    return
+  }
+  const win = BrowserWindow.getAllWindows().find((w) => !w.isDestroyed())
+  if (win) {
+    if (win.isMinimized()) win.restore()
+    win.focus()
+  } else createWindow()
+})
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit()
+})
+
+app.whenReady().then(async () => {
+  loadSettings()
+  nativeTheme.themeSource = settings.theme || 'system'
+  registerIpc()
+  if (cli) return runCli(cli)
+  setupSpellchecker()
+  buildMenu()
+  const files = filesFromArgv(process.argv, process.cwd())
+  if (process.env.MDRW_OPEN) files.push(path.resolve(process.env.MDRW_OPEN))
+  if (files.length) for (const f of files) await openFileInNewWindow(f)
+  else createWindow()
+})

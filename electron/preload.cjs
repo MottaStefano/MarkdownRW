@@ -1,0 +1,48 @@
+// Preload: the only bridge between the web page and the system.
+// File paths for writing are always decided by the main process.
+const { contextBridge, ipcRenderer, webUtils } = require('electron')
+
+const on = (channel, cb) => {
+  const handler = (_e, ...args) => cb(...args)
+  ipcRenderer.on(channel, handler)
+  return () => ipcRenderer.removeListener(channel, handler)
+}
+
+contextBridge.exposeInMainWorld('mdrw', {
+  getInitialDocument: () => ipcRenderer.invoke('doc:initial'),
+  openDialog: (opts) => ipcRenderer.invoke('doc:open-dialog', opts || {}),
+  openPath: (p, opts) => ipcRenderer.invoke('doc:open-path', p, opts || {}),
+  save: (payload) => ipcRenderer.invoke('doc:save', payload),
+  saveAs: (payload) => ipcRenderer.invoke('doc:save-as', payload),
+  setDirty: (dirty) => ipcRenderer.send('doc:dirty', !!dirty),
+  setDocInfo: (info) => ipcRenderer.send('doc:info', info),
+  newWindow: (arg) => ipcRenderer.invoke('win:new', arg || null),
+  closeWindow: () => ipcRenderer.send('win:close-confirmed'),
+  exportPdf: (job) => ipcRenderer.invoke('pdf:export', job),
+  printDoc: (job) => ipcRenderer.invoke('pdf:print', job),
+  exportHtml: (payload) => ipcRenderer.invoke('html:export', payload),
+  pickImage: () => ipcRenderer.invoke('image:pick'),
+  pickFile: () => ipcRenderer.invoke('file:pick'),
+  savePastedImage: (payload) => ipcRenderer.invoke('image:save-pasted', payload),
+  importImage: (payload) => ipcRenderer.invoke('image:import', payload),
+  getPathForFile: (file) => {
+    try {
+      return webUtils.getPathForFile(file) || null
+    } catch {
+      return null
+    }
+  },
+  getSettings: () => ipcRenderer.invoke('settings:get'),
+  setSettings: (s) => ipcRenderer.invoke('settings:set', s),
+  setNativeTheme: (t) => ipcRenderer.send('app:native-theme', t),
+  openExternal: (url) => ipcRenderer.invoke('app:open-external', url),
+  openLocal: (p) => ipcRenderer.invoke('app:open-local', p),
+  showInFolder: () => ipcRenderer.invoke('app:show-in-folder'),
+  getAppInfo: () => ipcRenderer.invoke('app:info'),
+  onMenu: (cb) => on('menu', cb),
+  onOpenDocument: (cb) => on('doc:open', cb),
+  onExternalChange: (cb) => on('doc:external-change', cb),
+  onSaveAndClose: (cb) => on('app:save-and-close', cb),
+  getPrintJob: () => ipcRenderer.invoke('print:job'),
+  printReady: (info) => ipcRenderer.send('print:ready', info),
+})

@@ -1,0 +1,33 @@
+// "Struttura" side panel: clickable list of the document headings.
+import { h } from './dialogs.js'
+
+export class Outline {
+  constructor(root, { onPick }) {
+    this.root = root
+    this.onPick = onPick
+    this.list = h('nav', { class: 'outline-list', 'aria-label': 'Struttura del documento' })
+    root.append(h('div', { class: 'outline-title' }, 'Struttura'), this.list)
+    this.lastKey = ''
+  }
+
+  update(headings) {
+    const key = headings.map((x) => x.level + x.text).join('\n')
+    if (key === this.lastKey) return
+    this.lastKey = key
+    this.list.innerHTML = ''
+    if (!headings.length) {
+      this.list.append(h('p', { class: 'outline-empty' }, 'Nessun titolo nel documento. Usa "Titolo 1, 2, 3…" dal menu degli stili per creare la struttura.'))
+      return
+    }
+    const min = Math.min(...headings.map((x) => x.level))
+    for (const item of headings) {
+      const b = h(
+        'button',
+        { class: `outline-item level-${item.level}`, type: 'button', style: `padding-left:${10 + (item.level - min) * 14}px`, title: item.text },
+        item.text || '(titolo vuoto)',
+      )
+      b.addEventListener('click', () => this.onPick(item))
+      this.list.append(b)
+    }
+  }
+}

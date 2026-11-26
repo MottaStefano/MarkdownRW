@@ -1,0 +1,107 @@
+# Markdown RW
+
+Lettore ed editor di file Markdown (`.md`) per Windows, con la resa grafica di GitHub.
+
+- **Leggi** i file impaginati come su GitHub oppure come testo sorgente, passando da una vista all'altra in qualsiasi momento.
+- **Modifica** in entrambe le viste.
+- **Formatta senza conoscere la sintassi**: barra degli strumenti e scorciatoie per titoli, grassetto, corsivo, sottolineato, barrato, apice, pedice, evidenziato, elenchi, citazioni, riquadri, tabelle, link, immagini, formule e simboli speciali.
+- **Esporta in PDF** scegliendo formato della pagina (A3, A4, A5, B5, Letter, Legal, Tabloid o personalizzato), orientamento, margini, carattere, numeri di pagina e segnalibri.
+
+Il piano di progetto e le scelte tecniche sono descritti in [PIANO.md](PIANO.md).
+
+## Installazione
+
+1. Esegui `release\MarkdownRW-Setup-1.0.0.exe`.
+2. Windows potrebbe mostrare l'avviso *"Windows ha protetto il PC"*: l'installer non è firmato digitalmente. Fai clic su **Ulteriori informazioni → Esegui comunque**.
+3. L'installazione è per il solo utente corrente e non richiede permessi di amministratore. Vengono creati i collegamenti sul desktop e nel menu Start.
+
+### Aprire i file .md con doppio clic
+
+L'installer registra Markdown RW come programma per i file `.md`, `.markdown`, `.mdown`, `.mkd`. Per renderlo il programma predefinito:
+
+1. Fai clic destro su un file `.md` → **Apri con → Scegli un'altra app**.
+2. Seleziona **Markdown RW** e scegli **Sempre**.
+
+## Uso
+
+| Vista | Cosa fa | Tasti |
+| :--- | :--- | :---: |
+| **Impaginato** | Documento formattato, modificabile direttamente | `Ctrl+1` |
+| **Sorgente** | Testo Markdown con evidenziazione | `Ctrl+2` |
+| **Affiancato** | Sorgente e anteprima aggiornata in tempo reale | `Ctrl+3` |
+
+La barra degli strumenti funziona in tutte le viste: nella vista *Sorgente* inserisce la sintassi Markdown al posto tuo. Il menu **Aiuto → Guida a Markdown RW** (`F1`) apre una guida interattiva con esempi di tutti gli elementi.
+
+### Scorciatoie principali
+
+| Azione | Tasti |
+| :--- | :--- |
+| Grassetto / Corsivo / Sottolineato | `Ctrl+B` / `Ctrl+I` / `Ctrl+U` |
+| Barrato | `Ctrl+Maiusc+X` |
+| Apice / Pedice | `Ctrl+.` / `Ctrl+,` |
+| Evidenziato / Codice | `Ctrl+Maiusc+H` / `Ctrl+E` |
+| Titolo 1…6 / Testo normale | `Ctrl+Alt+1…6` / `Ctrl+Alt+0` |
+| Elenco puntato / numerato / attività | `Ctrl+Maiusc+8` / `7` / `9` |
+| Citazione / Blocco di codice | `Ctrl+Maiusc+B` / `Ctrl+Alt+C` |
+| Link / Formula | `Ctrl+K` / `Ctrl+Maiusc+M` |
+| Trova / Sostituisci | `Ctrl+F` / `Ctrl+H` |
+| Esporta PDF / Stampa | `Ctrl+Maiusc+E` / `Ctrl+P` |
+| Struttura del documento | `Ctrl+Maiusc+O` |
+| Ingrandisci / riduci il testo | `Ctrl++` / `Ctrl+-` |
+
+### Altre funzioni
+
+- **Link**: si aprono con `Ctrl+clic`; i link ad altri file `.md` li aprono in Markdown RW, le ancore (`#sezione`) portano al titolo corrispondente.
+- **Immagini**: incollale con `Ctrl+V` o trascinale nel documento; vengono salvate nella cartella `images/` accanto al file (la cartella si cambia nelle impostazioni).
+- **Formule** LaTeX (`$…$` e `$$…$$`), **diagrammi** Mermaid, **note a piè di pagina**, **riquadri** `> [!NOTE]`: come su GitHub.
+- **Correttore ortografico** con suggerimenti nel menu del tasto destro.
+- **Sola lettura**: il lucchetto nella barra di stato impedisce modifiche accidentali (si può attivare per tutti i file nelle impostazioni).
+- Se il file viene modificato da un altro programma, Markdown RW lo ricarica (o chiede cosa fare se hai modifiche non salvate).
+- **Esporta in HTML** e **Copia come testo formattato** (per incollare in Word o in una e-mail) nel menu *File*.
+
+### Fedeltà al file originale
+
+Salvando, i blocchi del documento che non hai modificato vengono riscritti **identici** all'originale; vengono rigenerati solo quelli che hai toccato. Si conservano codifica (UTF-8, UTF-8 con BOM, Windows-1252), fine riga (CRLF o LF, modificabile dalla barra di stato) e righe vuote. Gli elementi che l'editor visuale non sa modificare (HTML libero, intestazione YAML, definizioni di link e di note) compaiono come **blocchi protetti**: si vedono impaginati e si modificano con un doppio clic.
+
+### Esportazione da riga di comando
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\Markdown RW\MarkdownRW.exe" --export-pdf documento.md --out documento.pdf --page A4
+```
+
+Opzioni: `--page A3|A4|A5|B5|Letter|Legal|Tabloid` oppure `--page 160x240` (mm), `--landscape`, `--margin 20` (mm), `--serif`, `--font-size 11`, `--no-page-numbers`, `--no-outline`.
+
+## Sviluppo
+
+Serve [Node.js](https://nodejs.org) 22 o successivo. Non occorre installarlo nel sistema: basta estrarre la versione portatile (zip) nella cartella `.tools\node` del progetto (esclusa da git) e aggiungerla al `PATH` della sessione:
+
+```powershell
+$env:Path = "$PWD\.tools\node;" + $env:Path
+```
+
+```powershell
+npm install
+```
+
+| Comando | Effetto |
+| :--- | :--- |
+| `npm run dev` | Interfaccia nel browser con ricaricamento automatico (http://localhost:5173, `?guida` apre la guida) |
+| `npm start` | Compila e avvia l'app desktop |
+| `npm test` | Test automatici (fedeltà Markdown, 652 esempi della specifica CommonMark) |
+| `npm run dist` | Crea l'installer in `release\` |
+
+```text
+electron/       processo principale (finestre, menu, file, PDF) e preload
+src/markdown/   parser e serializzatore Markdown ⇄ editor, renderer stile GitHub
+src/editor/     editor visuale (TipTap/ProseMirror) ed editor sorgente (CodeMirror)
+src/ui/         barra degli strumenti, finestre di dialogo, ricerca, struttura
+src/app/        controller dell'applicazione e accesso al sistema
+docs/Guida.md   guida integrata
+tests/          test automatici
+```
+
+## Limiti noti
+
+- L'installer non è firmato digitalmente (vedi l'avviso di SmartScreen sopra).
+- Il Markdown non ha colori del testo, allineamento dei paragrafi o dimensioni dei caratteri: per restare compatibile con GitHub l'editor non li offre. Sottolineato ed evidenziato vengono salvati come `<ins>` e `<mark>`.
+- Un blocco `<details>` che contiene righe vuote viene mostrato nell'editor visuale in parti separate (la vista *Affiancato* e il PDF lo mostrano correttamente).

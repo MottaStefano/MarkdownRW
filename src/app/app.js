@@ -1,0 +1,1033 @@
+// Application controller: documents, modes, commands, dialogs, status bar.
+import { WysiwygEditor } from '../editor/wysiwyg.js'
+import { SourceEditor } from '../editor/source.js'
+import { PreviewPane } from '../editor/preview.js'
+import { Toolbar } from '../ui/toolbar.js'
+import { FindBar } from '../ui/findbar.js'
+import { Outline } from '../ui/outline.js'
+import {
+  h, linkDialog, imageDialog, mathDialog, pdfDialog, settingsDialog, aboutDialog, messageDialog,
+  resolvePdfGeometry, DEFAULT_PDF_OPTIONS, isModalOpen, closePopover, openSymbolPicker,
+} from '../ui/dialogs.js'
+import { icon } from '../ui/icons.js'
+import { platform, isDesktop } from './platform.js'
+import { normalizeText, denormalizeText, countWords, markdownToPlainText } from '../markdown/text-io.js'
+import { setDocumentBase, getDocumentBase, resolveAssetUrl, resolveLocalPath, isWebUrl } from './assets.js'
+import { renderMarkdown, enhance, waitForImages } from '../markdown/render.js'
+import { slugify } from '../markdown/plugins/render-extras.js'
+import githubLightCss from 'github-markdown-css/github-markdown-light.css?inline'
+import contentCss from '../styles/content.css?inline'
+import guideText from '../../docs/Guida.md?raw'
+
+const DEFAULT_SETTINGS = {
+  theme: 'system',
+  defaultMode: 'wysiwyg',
+  lastMode: 'wysiwyg',
+  zoom: 100,
+  pageWidth: 'normal',
+  lineNumbers: false,
+  wrap: true,
+  spellcheck: true,
+  openReadOnly: false,
+  imageFolder: 'images',
+  showOutline: false,
+  pdf: { ...DEFAULT_PDF_OPTIONS },
+}
+
+const MD_EXT = /\.(md|markdown|mdown|mkd|mkdn|mdwn|mdtxt|mdtext|txt)$/i
+const MODE_LABELS = { wysiwyg: 'Impaginato', source: 'Sorgente', split: 'Affiancato' }
+
+const $ = (sel) => document.querySelector(sel)
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
+}
+
+function basename(p) {
+  return p ? p.split(/[\\/]/).pop() : ''
+}
+
+export class App {
+  constructor() {
+    this.mode = 'wysiwyg'
+    this.readOnly = false
+    this.dirty = false
+    this.outlineVisible = false
+    this.doc = { path: null, name: 'Senza titolo.md', eol: '\n', savedEol: '\n', bom: false, encoding: 'utf8', savedText: '' }
+    this.settings = { ...DEFAULT_SETTINGS }
+    this.uiFrame = 0
+  }
+
+  // ================================================================ startup
+
+  async init() {
+    const stored = (await platform.getSettings()) || {}
+    this.settings = { ...DEFAULT_SETTINGS, ...stored, pdf: { ...DEFAULT_PDF_OPTIONS, ...(stored.pdf || {}) } }
+
+    this.els = {
+      toolbar: $('#toolbar'),
+      findbar: $('#findbar'),
+      banner: $('#banner'),
+      workspace: $('#workspace'),
+      outline: $('#outline'),
+      paneW: $('#pane-wysiwyg'),
+      paneS: $('#pane-source'),
+      paneP: $('#pane-preview'),
+      wysiwyg: $('#wysiwyg'),
+      source: $('#source'),
+      preview: $('#preview'),
+      status: $('#statusbar'),
+    }
+    const hooks = {
+      onChange: () => this.onChange(),
+      onSelection: () => this.scheduleUi(),
+      command: (id) => this.command(id),
+      openLink: (href) => this.openLink(href),
+      editMath: (info) => this.editMath(info),
+      saveImage: (file) => this.saveImage(file),
+      importImage: (file) => this.importImage(file),
+      dropFiles: (files) => this.dropFiles(files),
+    }
+    this.wysiwyg = new WysiwygEditor(this.els.wysiwyg, { scrollEl: this.els.paneW, hooks })
+    this.source = new SourceEditor(this.els.source, { hooks })
+    this.source.setOptions({ lineNumbers: this.settings.lineNumbers, wrap: this.settings.wrap })
+    this.preview = new PreviewPane(this.els.preview, this.els.paneP, { onLink: (href) => this.openLink(href) })
+    this.toolbar = new Toolbar(this.els.toolbar, this)
+    this.findbar = new FindBar(this.els.findbar, this)
+    this.outline = new Outline(this.els.outline, { onPick: (item) => this.revealHeading(item) })
+    this.buildStatusBar()
+    this.buildLinkBubble()
+    this.applyAppearance()
+    this.bindGlobalEvents()
+
+    platform.onMenu((id, arg) => this.command(id, arg))
+    platform.onOpenDocument((doc) => this.openPayload(doc))
+    platform.onExternalChange((doc) => this.onExternalChange(doc))
+    platform.onSaveAndClose(async () => {
+      if (await this.save()) platform.closeWindow()
+    })
+
+    const initial = await platform.getInitialDocument()
+    if (initial && initial.guide) this.openGuide()
+    else if (initial) this.loadDocument(initial)
+    else if (!isDesktop && new URLSearchParams(location.search).has('guida')) this.openGuide()
+    else this.loadDocument({ path: null, name: 'Senza titolo.md', text: '' })
+    this.setOutlineVisible(!!this.settings.showOutline)
+    document.body.classList.add('is-ready')
+  }
+
+  // ================================================================ document state
+
+  editor() {
+    return this.mode === 'wysiwyg' ? this.wysiwyg : this.source
+  }
+
+  getMarkdown() {
+    return this.mode === 'wysiwyg' ? this.wysiwyg.getMarkdown() : this.source.getText()
+  }
+
+  activeState() {
+    return this.editor().getActiveState()
+  }
+
+  isReusable() {
+    return !this.doc.path && !this.dirty && !this.getMarkdown().trim()
+  }
+
+  loadDocument(payload, { keepView = false } = {}) {
+    const n = normalizeText(payload.text || '')
+    const eol = payload.path ? n.eol : '\n'
+    this.doc = {
+      path: payload.path || null,
+      name: payload.name || basename(payload.path) || 'Senza titolo.md',
+      eol,
+      savedEol: eol,
+      bom: !!payload.bom || n.bom,
+      encoding: payload.encoding || 'utf8',
+      savedText: n.text,
+      untitledGuide: !!payload.untitledGuide,
+    }
+    setDocumentBase(this.doc.path)
+    if (!this.doc.path) platform.setDocInfo({ name: this.doc.name })
+    this.updateEncodingInfo()
+    const scroll = keepView ? this.captureScroll() : null
+    this.wysiwyg.setMarkdown(n.text)
+    this.source.setText(n.text)
+    this.preview.invalidate()
+    const wanted = keepView ? this.mode : this.settings.defaultMode === 'last' ? this.settings.lastMode || 'wysiwyg' : this.settings.defaultMode
+    this.applyMode(wanted)
+    this.setReadOnly(keepView ? this.readOnly : isDesktop && !!this.settings.openReadOnly && !!this.doc.path)
+    this.dirty = false
+    platform.setDirty(false)
+    this.updateTitle()
+    this.afterChange()
+    this.refreshOutline(true)
+    this.scheduleUi()
+    if (scroll) requestAnimationFrame(() => this.restoreScroll(scroll))
+    else {
+      this.els.paneW.scrollTop = 0
+      this.els.paneP.scrollTop = 0
+    }
+    if (n.text.trim() === '' && !this.readOnly) requestAnimationFrame(() => this.editor().focus())
+  }
+
+  captureScroll() {
+    return { w: this.els.paneW.scrollTop, line: this.mode === 'wysiwyg' ? null : this.source.getTopLine() }
+  }
+
+  restoreScroll(s) {
+    this.els.paneW.scrollTop = s.w
+    if (s.line != null) this.source.scrollToLine(s.line)
+  }
+
+  setDirty(dirty) {
+    if (dirty === this.dirty) return
+    this.dirty = dirty
+    platform.setDirty(dirty)
+    this.updateTitle()
+  }
+
+  updateTitle() {
+    const name = this.doc.name
+    platform.setTitle(`${this.dirty ? '● ' : ''}${name} — Markdown RW`)
+    this.st.file.innerHTML = ''
+    this.st.file.append(
+      h('span', { class: 'sb-dot' + (this.dirty ? ' is-dirty' : ''), title: this.dirty ? 'Modifiche non salvate' : 'Salvato' }),
+      h('span', { class: 'sb-name' }, this.doc.path || name + (this.doc.path ? '' : ' (non salvato)')),
+    )
+    this.st.file.title = this.doc.path ? 'Mostra il file nella cartella' : 'Il documento non è ancora stato salvato'
+  }
+
+  onChange() {
+    if (this.mode === 'split') this.preview.update(this.source.getText())
+    this.hideBanner('external')
+    this.scheduleUi()
+    clearTimeout(this.changeTimer)
+    this.changeTimer = setTimeout(() => this.afterChange(), 250)
+  }
+
+  afterChange() {
+    const md = this.getMarkdown()
+    this.setDirty(md !== this.doc.savedText || this.doc.eol !== this.doc.savedEol)
+    const plain = this.mode === 'wysiwyg' ? this.wysiwyg.getPlainText() : markdownToPlainText(md)
+    const words = countWords(plain)
+    const chars = plain.replace(/\s/g, '').length
+    this.st.words.textContent = `${words.toLocaleString('it-IT')} parole · ${chars.toLocaleString('it-IT')} caratteri`
+    if (this.outlineVisible) this.refreshOutline()
+  }
+
+  scheduleUi() {
+    if (this.uiFrame) return
+    this.uiFrame = 1
+    queueMicrotask(() => {
+      this.uiFrame = 0
+      this.updateUi()
+    })
+  }
+
+  updateUi() {
+    let st
+    try {
+      st = this.activeState()
+    } catch {
+      return
+    }
+    this.lastState = st
+    this.toolbar.update(st, { mode: this.mode, readOnly: this.readOnly })
+    if (this.mode === 'wysiwyg') {
+      this.st.cursor.hidden = true
+    } else {
+      const c = this.source.getCursorInfo()
+      this.st.cursor.hidden = false
+      this.st.cursor.textContent = `Riga ${c.line}, col ${c.col}`
+    }
+    this.updateLinkBubble(st)
+  }
+
+  // ================================================================ modes
+
+  setMode(mode) {
+    if (!MODE_LABELS[mode] || mode === this.mode) return
+    const prev = this.mode
+    let line = 0
+    if (prev === 'wysiwyg') {
+      const { markdown, blockLines } = this.wysiwyg.getMarkdownWithMap()
+      const idx = this.wysiwyg.getTopBlockIndex()
+      const hit = blockLines.find((b) => b.index >= idx) || blockLines[blockLines.length - 1]
+      line = hit ? hit.line : 0
+      if (this.source.getText() !== markdown) this.source.setText(markdown)
+    } else {
+      line = this.source.getTopLine()
+      if (mode === 'wysiwyg') {
+        const text = this.source.getText()
+        if (this.wysiwyg.getMarkdown() !== text) this.wysiwyg.setMarkdown(text)
+      }
+    }
+    this.applyMode(mode)
+    this.updateSettings({ lastMode: mode }, { silent: true })
+    requestAnimationFrame(() => {
+      if (mode === 'wysiwyg') this.wysiwyg.scrollToBlockIndex(this.wysiwyg.blockIndexForLine(line))
+      else {
+        this.source.scrollToLine(line)
+        if (mode === 'split') requestAnimationFrame(() => this.preview.scrollToLine(line))
+      }
+      if (!isModalOpen()) this.editor().focus()
+    })
+    if (this.findbar.isOpen) {
+      ;(prev === 'wysiwyg' ? this.wysiwyg : this.source).clearSearch()
+      this.findbar.run()
+    }
+  }
+
+  applyMode(mode) {
+    this.mode = mode
+    const ws = this.els.workspace
+    ws.dataset.mode = mode
+    this.els.paneW.hidden = mode !== 'wysiwyg'
+    this.els.paneS.hidden = mode === 'wysiwyg'
+    this.els.paneP.hidden = mode !== 'split'
+    if (mode === 'split') this.preview.update(this.source.getText(), true)
+    this.st.mode.textContent = MODE_LABELS[mode]
+    this.refreshOutline(true)
+    this.scheduleUi()
+  }
+
+  // ================================================================ formatting
+
+  format(name, arg) {
+    if (this.readOnly) {
+      this.toast('Documento in sola lettura: clicca il lucchetto in basso a destra per modificarlo.')
+      return
+    }
+    this.editor().run(name, arg)
+    this.scheduleUi()
+  }
+
+  async insertLink() {
+    if (this.readOnly) return this.format('noop')
+    const ed = this.editor()
+    const info = ed.getSelectionInfo()
+    const res = await linkDialog({
+      text: info.text,
+      href: info.link ? info.link.href : '',
+      title: info.link ? info.link.title : '',
+      canRemove: !!info.link,
+      browse: isDesktop ? () => platform.pickFile() : null,
+    })
+    if (!res) return ed.focus()
+    if (res.remove) return ed.run('unlink')
+    ed.run('link', res)
+  }
+
+  async insertImage() {
+    if (this.readOnly) return this.format('noop')
+    const ed = this.editor()
+    const img = ed.getSelectionInfo().image
+    const res = await imageDialog({
+      src: img ? img.src : '',
+      alt: img ? img.alt : '',
+      title: img ? img.title : '',
+      browse: isDesktop ? () => platform.pickImage() : null,
+      resolve: resolveAssetUrl,
+    })
+    if (!res) return ed.focus()
+    ed.run('image', res)
+  }
+
+  async insertMath(display) {
+    if (this.readOnly) return this.format('noop')
+    const res = await mathDialog({ latex: '', display })
+    if (res && res.latex) this.editor().run('math', { latex: res.latex, display: res.display })
+    else this.editor().focus()
+  }
+
+  async editMath({ pos, latex, display }) {
+    const res = await mathDialog({ latex, display, editing: true })
+    if (res) this.wysiwyg.run('math', { pos, latex: res.latex })
+  }
+
+  // ================================================================ files
+
+  suggestName() {
+    if (this.doc.path) return this.doc.name
+    const m = /^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/m.exec(this.getMarkdown())
+    const base = (m ? m[1].replace(/[*_`~]|<[^>]+>/g, '') : 'Senza titolo')
+      .replace(/[\\/:*?"<>|]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 80)
+    return (base || 'Senza titolo') + '.md'
+  }
+
+  baseName() {
+    const name = this.doc.path ? this.doc.name : this.suggestName()
+    return name.replace(/\.[^.]+$/, '')
+  }
+
+  docTitle() {
+    const headings = this.editor().getHeadings()
+    const h1 = headings.find((x) => x.level === 1)
+    return (h1 && h1.text.trim()) || this.baseName()
+  }
+
+  async save({ as = false } = {}) {
+    const md = this.getMarkdown()
+    const payload = {
+      text: denormalizeText(md, { eol: this.doc.eol, bom: false }),
+      bom: this.doc.bom,
+      encoding: this.doc.encoding,
+      suggestedName: this.suggestName(),
+    }
+    let res
+    try {
+      res = as || !this.doc.path ? await platform.saveAs(payload) : await platform.save(payload)
+    } catch (err) {
+      res = { ok: false, error: String(err.message || err) }
+    }
+    if (!res || !res.ok) {
+      if (res && res.error) messageDialog({ title: 'Salvataggio non riuscito', message: res.error })
+      return false
+    }
+    const pathChanged = res.path && res.path !== this.doc.path
+    if (res.path) this.doc.path = res.path
+    if (res.name) this.doc.name = res.name
+    if (res.encoding) this.doc.encoding = res.encoding
+    this.doc.untitledGuide = false
+    this.doc.savedText = md
+    this.doc.savedEol = this.doc.eol
+    if (pathChanged) setDocumentBase(this.doc.path)
+    this.setDirty(false)
+    this.updateTitle()
+    if (res.converted) this.toast('Il file è stato salvato con codifica UTF-8.')
+    else this.toast('Salvato')
+    return true
+  }
+
+  async confirmDiscard() {
+    if (!this.dirty) return true
+    const r = await messageDialog({
+      title: 'Modifiche non salvate',
+      message: `Salvare le modifiche a "${this.doc.name}"?`,
+      detail: 'Se non le salvi andranno perse.',
+      buttons: [
+        { label: 'Annulla', value: 'cancel' },
+        { label: 'Non salvare', value: 'discard' },
+        { label: 'Salva', primary: true, value: 'save' },
+      ],
+    })
+    if (r === 'save') return this.save()
+    return r === 'discard'
+  }
+
+  async newDocument() {
+    if (isDesktop) return platform.newWindow()
+    if (!(await this.confirmDiscard())) return
+    this.loadDocument({ path: null, name: 'Senza titolo.md', text: '' })
+  }
+
+  async openDialog() {
+    if (!isDesktop && !(await this.confirmDiscard())) return
+    const res = await platform.openDialog({ reuse: this.isReusable() })
+    if (res) this.openPayload(res)
+  }
+
+  async openPath(p) {
+    const res = await platform.openPath(p, { reuse: this.isReusable() })
+    if (res && res.error) messageDialog({ title: 'Impossibile aprire il file', message: res.error })
+    else if (res && res.text != null) this.openPayload(res)
+  }
+
+  openPayload(payload) {
+    if (!payload) return
+    if (payload.guide) return this.openGuide()
+    this.hideBanner('external')
+    this.loadDocument(payload)
+  }
+
+  async reloadFromDisk() {
+    if (!this.doc.path) return
+    if (this.dirty) {
+      const r = await messageDialog({
+        title: 'Ricarica dal disco',
+        message: 'Ricaricare il file? Le modifiche non salvate andranno perse.',
+        buttons: [
+          { label: 'Annulla', value: false },
+          { label: 'Ricarica', primary: true, value: true },
+        ],
+      })
+      if (!r) return
+    }
+    const res = await platform.openPath(this.doc.path, { reuse: true, reload: true })
+    if (res && res.text != null) this.loadDocument(res, { keepView: true })
+  }
+
+  onExternalChange(payload) {
+    if (!payload || payload.text == null) return
+    const n = normalizeText(payload.text)
+    if (n.text === this.doc.savedText) return
+    if (!this.dirty) {
+      this.loadDocument({ ...payload, path: this.doc.path, name: this.doc.name }, { keepView: true })
+      this.toast('Il file è stato aggiornato perché modificato da un altro programma.')
+      return
+    }
+    this.showBanner(
+      'external',
+      'Il file è stato modificato da un altro programma.',
+      [
+        { label: 'Ricarica (perdi le tue modifiche)', onClick: () => this.loadDocument({ ...payload, path: this.doc.path, name: this.doc.name }, { keepView: true }) },
+        { label: 'Mantieni le mie modifiche', onClick: () => {} },
+      ],
+    )
+  }
+
+  async dropFiles(files) {
+    for (const f of files) {
+      if (!MD_EXT.test(f.name)) {
+        this.toast(`"${f.name}" non è un file Markdown.`)
+        continue
+      }
+      if (isDesktop) {
+        const p = platform.getPathForFile(f)
+        if (p) await this.openPath(p)
+      } else {
+        if (!(await this.confirmDiscard())) return
+        this.loadDocument({ path: null, name: f.name, text: await f.text() })
+      }
+    }
+  }
+
+  async ensureSavedForAssets() {
+    if (this.doc.path) return true
+    if (!isDesktop) {
+      this.toast('Nella versione web le immagini vanno inserite con un indirizzo (pulsante Immagine).')
+      return false
+    }
+    const r = await messageDialog({
+      title: 'Salva il documento',
+      message: 'Per aggiungere immagini il documento deve prima essere salvato: le immagini vengono copiate in una cartella accanto al file.',
+      buttons: [
+        { label: 'Annulla', value: false },
+        { label: 'Salva…', primary: true, value: true },
+      ],
+    })
+    return r ? this.save() : false
+  }
+
+  async saveImage(file) {
+    if (this.readOnly || !(await this.ensureSavedForAssets())) return null
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    const ext = (file.type.split('/')[1] || 'png').replace('jpeg', 'jpg').replace('svg+xml', 'svg').replace(/[^a-z0-9]/gi, '')
+    const res = await platform.savePastedImage({ bytes, ext, folder: this.settings.imageFolder })
+    if (res && res.error) messageDialog({ title: 'Immagine non salvata', message: res.error })
+    if (res && res.relPath) this.toast(`Immagine salvata in ${res.relPath}`)
+    return res ? res.relPath : null
+  }
+
+  async importImage(file) {
+    if (this.readOnly) return null
+    const p = platform.getPathForFile(file)
+    if (!p) return this.saveImage(file)
+    if (!(await this.ensureSavedForAssets())) return null
+    const res = await platform.importImage({ path: p, folder: this.settings.imageFolder })
+    return res ? res.relPath : null
+  }
+
+  openGuide() {
+    const payload = { path: null, name: 'Guida a Markdown RW.md', text: guideText, untitledGuide: true }
+    if (isDesktop && !this.isReusable()) return platform.newWindow({ guide: true })
+    this.loadDocument(payload)
+  }
+
+  // ================================================================ links & navigation
+
+  openLink(href) {
+    if (!href) return
+    if (href.startsWith('#')) return this.scrollToAnchor(decodeURIComponent(href.slice(1)))
+    if (isWebUrl(href)) return platform.openExternal(href)
+    const local = resolveLocalPath(href)
+    if (local) {
+      if (MD_EXT.test(local)) return this.openPath(local)
+      return platform.openLocal(local)
+    }
+    if (!this.doc.path && !/^[a-z][a-z0-9+.-]*:/i.test(href)) {
+      this.toast('Salva il documento per poter aprire i link relativi.')
+      return
+    }
+    platform.openExternal(href)
+  }
+
+  scrollToAnchor(id) {
+    const headings = this.editor().getHeadings()
+    const used = new Map()
+    for (const item of headings) {
+      let slug = slugify(item.text) || 'sezione'
+      const n = used.get(slug) || 0
+      used.set(slug, n + 1)
+      if (n) slug += '-' + n
+      if (slug === id || slug === slugify(id)) return this.revealHeading(item)
+    }
+    this.toast(`Sezione "#${id}" non trovata`)
+  }
+
+  revealHeading(item) {
+    if (this.mode === 'wysiwyg') this.wysiwyg.revealPos(item.pos)
+    else {
+      this.source.revealLine(item.line)
+      if (this.mode === 'split') this.preview.scrollToLine(item.line)
+    }
+  }
+
+  setOutlineVisible(on) {
+    this.outlineVisible = on
+    this.els.outline.hidden = !on
+    this.toolbar.setOutlineActive(on)
+    if (on) this.refreshOutline(true)
+    if (this.settings.showOutline !== on) this.updateSettings({ showOutline: on }, { silent: true })
+  }
+
+  refreshOutline(force) {
+    if (!this.outlineVisible) return
+    if (force) this.outline.lastKey = null
+    this.outline.update(this.editor().getHeadings())
+  }
+
+  // ================================================================ export
+
+  printJob(options) {
+    return {
+      markdown: this.getMarkdown(),
+      baseUrl: getDocumentBase(),
+      title: this.docTitle(),
+      options,
+      geometry: resolvePdfGeometry(options),
+      suggestedName: this.baseName() + '.pdf',
+    }
+  }
+
+  async exportPdf() {
+    const options = await pdfDialog(this.settings.pdf)
+    if (!options) return this.editor().focus()
+    this.updateSettings({ pdf: options }, { silent: true })
+    const job = this.printJob(options)
+    if (!isDesktop) return this.printInBrowser(job)
+    this.setBusy('Creazione del PDF…')
+    try {
+      const res = await platform.exportPdf(job)
+      if (res && res.ok) this.toast('PDF salvato: ' + res.path, 5000)
+      else if (res && res.error) messageDialog({ title: 'Esportazione non riuscita', message: res.error })
+    } finally {
+      this.setBusy(null)
+    }
+  }
+
+  async print() {
+    if (!isDesktop) return this.printInBrowser(this.printJob(this.settings.pdf))
+    const options = await pdfDialog(this.settings.pdf, { title: 'Stampa', confirmLabel: 'Stampa…' })
+    if (!options) return
+    this.updateSettings({ pdf: options }, { silent: true })
+    this.setBusy('Preparazione della stampa…')
+    try {
+      const res = await platform.printDoc(this.printJob(options))
+      if (res && res.error) messageDialog({ title: 'Stampa non riuscita', message: res.error })
+    } finally {
+      this.setBusy(null)
+    }
+  }
+
+  async printInBrowser(job) {
+    const g = job.geometry
+    const iframe = h('iframe', { class: 'print-frame', 'aria-hidden': 'true' })
+    document.body.append(iframe)
+    const doc = iframe.contentDocument
+    const styles = [...document.querySelectorAll('style, link[rel="stylesheet"]')].map((n) => n.outerHTML).join('\n')
+    doc.open()
+    doc.write(
+      `<!doctype html><html lang="it" data-theme="light"><head><meta charset="utf-8"><title>${escapeHtml(job.title)}</title>${styles}` +
+        `<style>@page{size:${g.width}mm ${g.height}mm;margin:${g.margins.top}mm ${g.margins.right}mm ${g.margins.bottom}mm ${g.margins.left}mm}</style></head>` +
+        `<body class="print-body font-${job.options.font}" style="--print-font-size:${job.options.fontSize}pt"><article class="markdown-body"></article></body></html>`,
+    )
+    doc.close()
+    const article = doc.querySelector('article')
+    article.innerHTML = renderMarkdown(job.markdown, { frontMatter: job.options.frontMatter ? 'show' : 'hide' })
+    await enhance(article, { dark: false })
+    await waitForImages(article)
+    iframe.contentWindow.focus()
+    iframe.contentWindow.print()
+    setTimeout(() => iframe.remove(), 2000)
+  }
+
+  async renderStandaloneHtml() {
+    const box = document.createElement('div')
+    box.innerHTML = renderMarkdown(this.getMarkdown(), { frontMatter: 'hide' })
+    await enhance(box, { dark: false })
+    box.querySelectorAll('img[data-src]').forEach((img) => {
+      img.setAttribute('src', img.getAttribute('data-src'))
+      img.removeAttribute('data-src')
+    })
+    box.querySelectorAll('[data-href]').forEach((a) => a.removeAttribute('data-href'))
+    box.querySelectorAll('[data-line]').forEach((n) => n.removeAttribute('data-line'))
+    return box
+  }
+
+  async exportHtml() {
+    const box = await this.renderStandaloneHtml()
+    const hasMath = !!box.querySelector('.katex')
+    const title = this.docTitle()
+    const html = `<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(title)}</title>
+${hasMath ? '<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.css">\n' : ''}<style>
+${githubLightCss}
+${contentCss}
+body { margin: 0; background: #fff; }
+.markdown-body { box-sizing: border-box; max-width: 980px; margin: 0 auto; padding: 45px; }
+@media (max-width: 767px) { .markdown-body { padding: 15px; } }
+</style>
+</head>
+<body>
+<article class="markdown-body">
+${box.innerHTML}
+</article>
+</body>
+</html>
+`
+    const res = await platform.exportHtml({ html, suggestedName: this.baseName() + '.html' })
+    if (res && res.ok && res.path) this.toast('HTML salvato: ' + res.path, 5000)
+    else if (res && res.error) messageDialog({ title: 'Esportazione non riuscita', message: res.error })
+  }
+
+  async copyHtml() {
+    const box = await this.renderStandaloneHtml()
+    try {
+      const html = `<div class="markdown-body">${box.innerHTML}</div>`
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          'text/html': new Blob([html], { type: 'text/html' }),
+          'text/plain': new Blob([this.getMarkdown()], { type: 'text/plain' }),
+        }),
+      ])
+      this.toast('Documento copiato: puoi incollarlo in Word, Outlook o in una e-mail.')
+    } catch (err) {
+      messageDialog({ title: 'Copia non riuscita', message: String(err.message || err) })
+    }
+  }
+
+  // ================================================================ settings & appearance
+
+  async updateSettings(patch, { silent = false } = {}) {
+    this.settings = { ...this.settings, ...patch }
+    await platform.setSettings(this.settings)
+    if (!silent) this.applyAppearance()
+  }
+
+  applyAppearance() {
+    const s = this.settings
+    const dark = s.theme === 'dark' || (s.theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+    document.documentElement.dataset.pageWidth = s.pageWidth
+    document.documentElement.style.setProperty('--zoom', String((s.zoom || 100) / 100))
+    platform.setNativeTheme(s.theme)
+    if (this.wysiwyg) this.wysiwyg.editor.view.dom.setAttribute('spellcheck', s.spellcheck ? 'true' : 'false')
+    if (this.source) {
+      this.source.view.contentDOM.setAttribute('spellcheck', s.spellcheck ? 'true' : 'false')
+      this.source.setOptions({ lineNumbers: s.lineNumbers, wrap: s.wrap })
+    }
+  }
+
+  async openSettings() {
+    const res = await settingsDialog(this.settings, { desktop: isDesktop })
+    if (res) await this.updateSettings(res)
+  }
+
+  setZoom(delta) {
+    const steps = [70, 80, 90, 100, 110, 120, 135, 150, 175, 200]
+    const cur = this.settings.zoom || 100
+    let i = steps.findIndex((s) => s >= cur)
+    if (i < 0) i = steps.length - 1
+    const next = delta === 0 ? 100 : steps[Math.max(0, Math.min(steps.length - 1, i + (delta > 0 ? 1 : -1)))]
+    this.updateSettings({ zoom: next })
+    this.toast(`Testo al ${next}%`, 1200)
+  }
+
+  setReadOnly(on) {
+    this.readOnly = on
+    this.wysiwyg.setEditable(!on)
+    this.source.setEditable(!on)
+    document.body.classList.toggle('is-readonly', on)
+    this.st.lock.innerHTML = icon(on ? 'lock' : 'unlock', 14) + `<span>${on ? 'Sola lettura' : 'Modifica'}</span>`
+    this.st.lock.title = on ? 'Il documento è in sola lettura: clic per abilitare la modifica' : 'Clic per bloccare le modifiche (sola lettura)'
+    this.scheduleUi()
+  }
+
+  toggleReadOnly() {
+    this.setReadOnly(!this.readOnly)
+    this.toast(this.readOnly ? 'Sola lettura attiva' : 'Modifica abilitata', 1500)
+  }
+
+  toggleEol() {
+    this.doc.eol = this.doc.eol === '\r\n' ? '\n' : '\r\n'
+    this.updateEncodingInfo()
+    this.afterChange()
+  }
+
+  updateEncodingInfo() {
+    this.st.eol.textContent = this.doc.eol === '\r\n' ? 'CRLF' : 'LF'
+    const enc = this.doc.encoding === 'windows-1252' ? 'Windows-1252' : 'UTF-8'
+    this.st.enc.textContent = enc + (this.doc.bom ? ' (BOM)' : '')
+  }
+
+  // ================================================================ chrome: status bar, toast, banner, bubble
+
+  buildStatusBar() {
+    const s = this.els.status
+    this.st = {
+      file: h('button', { class: 'sb-item sb-file', type: 'button', onclick: () => this.doc.path && platform.showInFolder() }),
+      busy: h('span', { class: 'sb-item sb-busy', hidden: true }),
+      words: h('span', { class: 'sb-item' }),
+      cursor: h('span', { class: 'sb-item' }),
+      mode: h('span', { class: 'sb-item sb-mode' }),
+      enc: h('span', { class: 'sb-item', title: 'Codifica del file' }),
+      eol: h('button', { class: 'sb-item', type: 'button', title: 'Fine riga del file (clic per cambiare tra Windows CRLF e Unix LF)', onclick: () => this.toggleEol() }),
+      lock: h('button', { class: 'sb-item sb-lock', type: 'button', onclick: () => this.toggleReadOnly() }),
+    }
+    s.append(this.st.file, h('span', { class: 'sb-spacer' }), this.st.busy, this.st.words, this.st.cursor, this.st.mode, this.st.enc, this.st.eol, this.st.lock)
+    this.st.lock.innerHTML = icon('unlock', 14) + '<span>Modifica</span>'
+    this.updateEncodingInfo()
+  }
+
+  setBusy(text) {
+    this.st.busy.hidden = !text
+    this.st.busy.innerHTML = text ? `<span class="spinner"></span>${escapeHtml(text)}` : ''
+    document.body.classList.toggle('is-busy', !!text)
+  }
+
+  toast(message, ms = 3000) {
+    let box = document.getElementById('toasts')
+    if (!box) {
+      box = h('div', { id: 'toasts', 'aria-live': 'polite' })
+      document.body.append(box)
+    }
+    const t = h('div', { class: 'toast' }, message)
+    box.append(t)
+    requestAnimationFrame(() => t.classList.add('show'))
+    setTimeout(() => {
+      t.classList.remove('show')
+      setTimeout(() => t.remove(), 250)
+    }, ms)
+  }
+
+  showBanner(id, message, actions = []) {
+    const b = this.els.banner
+    b.innerHTML = ''
+    b.dataset.id = id
+    b.append(
+      h('span', { class: 'banner-text' }, message),
+      ...actions.map((a) =>
+        h(
+          'button',
+          {
+            class: 'btn small',
+            type: 'button',
+            onclick: () => {
+              this.hideBanner()
+              a.onClick()
+            },
+          },
+          a.label,
+        ),
+      ),
+    )
+    b.hidden = false
+  }
+
+  hideBanner(id) {
+    if (id && this.els.banner.dataset.id !== id) return
+    this.els.banner.hidden = true
+  }
+
+  buildLinkBubble() {
+    this.bubble = h('div', { class: 'link-bubble', hidden: true, role: 'toolbar' })
+    document.body.append(this.bubble)
+    this.els.paneW.addEventListener('scroll', () => (this.bubble.hidden = true), { passive: true })
+  }
+
+  updateLinkBubble(st) {
+    const b = this.bubble
+    if (this.mode !== 'wysiwyg' || !st || !st.link || !this.wysiwyg.editor.isFocused) {
+      b.hidden = true
+      return
+    }
+    const info = this.wysiwyg.getSelectionInfo()
+    const href = info.link ? info.link.href : ''
+    const coords = this.wysiwyg.coordsOfSelection()
+    if (!coords) {
+      b.hidden = true
+      return
+    }
+    b.innerHTML = ''
+    const keep = (e) => e.preventDefault()
+    const btn = (ic, label, fn) => {
+      const x = h('button', { class: 'icon-btn small', type: 'button', title: label, 'aria-label': label, html: icon(ic, 15) })
+      x.addEventListener('mousedown', keep)
+      x.addEventListener('click', fn)
+      return x
+    }
+    const url = h('button', { class: 'bubble-url', type: 'button', title: 'Apri il link (oppure Ctrl+clic sul testo)' }, href || '(vuoto)')
+    url.addEventListener('mousedown', keep)
+    url.addEventListener('click', () => this.openLink(href))
+    b.append(
+      h('span', { class: 'bubble-icon', html: icon('link', 14) }),
+      url,
+      btn('external', 'Apri', () => this.openLink(href)),
+      this.readOnly ? null : btn('pencil', 'Modifica link', () => this.insertLink()),
+      this.readOnly ? null : btn('unlink', 'Rimuovi link', () => this.format('unlink')),
+    )
+    b.hidden = false
+    const w = b.offsetWidth
+    b.style.left = Math.max(8, Math.min(coords.left - 12, window.innerWidth - w - 8)) + 'px'
+    b.style.top = Math.min(coords.bottom + 8, window.innerHeight - 48) + 'px'
+  }
+
+  // ================================================================ commands & keyboard
+
+  async command(id, arg) {
+    closePopover()
+    switch (id) {
+      case 'new':
+        return this.newDocument()
+      case 'open':
+        return this.openDialog()
+      case 'openRecent':
+        return this.openPath(arg)
+      case 'save':
+        return this.save()
+      case 'saveAs':
+        return this.save({ as: true })
+      case 'reload':
+        return this.reloadFromDisk()
+      case 'exportPdf':
+        return this.exportPdf()
+      case 'exportHtml':
+        return this.exportHtml()
+      case 'print':
+        return this.print()
+      case 'copyHtml':
+        return this.copyHtml()
+      case 'find':
+        return this.findbar.open()
+      case 'replace':
+        return this.findbar.open({ replace: true })
+      case 'findNext':
+        return this.findbar.isOpen ? this.findbar.step(1) : this.findbar.open()
+      case 'findPrev':
+        return this.findbar.isOpen ? this.findbar.step(-1) : this.findbar.open()
+      case 'mode':
+        return this.setMode(arg)
+      case 'toggleMode':
+        return this.setMode(this.mode === 'wysiwyg' ? 'source' : 'wysiwyg')
+      case 'toggleOutline':
+        return this.setOutlineVisible(!this.outlineVisible)
+      case 'toggleReadOnly':
+        return this.toggleReadOnly()
+      case 'zoomIn':
+        return this.setZoom(1)
+      case 'zoomOut':
+        return this.setZoom(-1)
+      case 'zoomReset':
+        return this.setZoom(0)
+      case 'theme':
+        return this.updateSettings({ theme: arg })
+      case 'settings':
+        return this.openSettings()
+      case 'about':
+        return aboutDialog(await platform.getAppInfo())
+      case 'guide':
+        return this.openGuide()
+      case 'link':
+        return this.insertLink()
+      case 'image':
+        return this.insertImage()
+      case 'math':
+        return this.insertMath(false)
+      case 'mathBlock':
+        return this.insertMath(true)
+      case 'symbols': {
+        const anchor = this.toolbar.buttons.get('symbols')
+        if (anchor) openSymbolPicker(anchor, (ch) => this.format('insertText', ch))
+        return
+      }
+      case 'table':
+        return this.format('table', arg || { rows: 3, cols: 3 })
+      default:
+        return this.format(id, arg)
+    }
+  }
+
+  bindGlobalEvents() {
+    document.addEventListener('keydown', (e) => this.onKeydown(e))
+    window.addEventListener('beforeunload', (e) => {
+      if (!isDesktop && this.dirty) {
+        e.preventDefault()
+        e.returnValue = ''
+      }
+    })
+    window.addEventListener('dragover', (e) => e.preventDefault())
+    window.addEventListener('drop', (e) => {
+      e.preventDefault()
+      const files = [...((e.dataTransfer && e.dataTransfer.files) || [])]
+      if (files.length) this.dropFiles(files)
+    })
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+      if (this.settings.theme === 'system') this.applyAppearance()
+    })
+    window.addEventListener('resize', () => (this.bubble.hidden = true))
+    this.els.paneW.addEventListener('click', (e) => {
+      if (e.target === this.els.paneW || e.target.classList.contains('page')) this.wysiwyg.focus()
+    })
+  }
+
+  onKeydown(e) {
+    if (isModalOpen()) return
+    const mod = e.ctrlKey || e.metaKey
+    const key = e.key.length === 1 ? e.key.toLowerCase() : e.key
+    if (e.key === 'Escape') {
+      if (this.findbar.isOpen) {
+        e.preventDefault()
+        this.findbar.close()
+      }
+      return
+    }
+    // In the desktop app these shortcuts come from the native menu.
+    if (isDesktop) return
+    if (e.key === 'F3') {
+      e.preventDefault()
+      return this.command(e.shiftKey ? 'findPrev' : 'findNext')
+    }
+    if (!mod || e.altKey) return
+    const map = {
+      s: e.shiftKey ? 'saveAs' : 'save',
+      o: e.shiftKey ? 'toggleOutline' : 'open',
+      f: 'find',
+      h: 'replace',
+      p: 'print',
+      '/': 'toggleMode',
+      1: ['mode', 'wysiwyg'],
+      2: ['mode', 'source'],
+      3: ['mode', 'split'],
+      '=': 'zoomIn',
+      '+': 'zoomIn',
+      '-': 'zoomOut',
+      0: 'zoomReset',
+    }
+    if (e.shiftKey && key === 'e') map.e = 'exportPdf'
+    if (e.shiftKey && key === 'm') map.m = 'math'
+    const cmd = map[key]
+    if (!cmd) return
+    e.preventDefault()
+    if (Array.isArray(cmd)) this.command(cmd[0], cmd[1])
+    else this.command(cmd)
+  }
+}

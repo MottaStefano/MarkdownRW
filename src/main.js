@@ -1,0 +1,24 @@
+import 'katex/dist/katex.min.css'
+import './styles/app.css'
+import './styles/content.css'
+import './styles/print.css'
+import lightCss from 'github-markdown-css/github-markdown-light.css?inline'
+import darkCss from 'github-markdown-css/github-markdown-dark.css?inline'
+import { App } from './app/app.js'
+
+// GitHub styles for both themes, switched by <html data-theme>. :where() keeps
+// the original specificity so our own overrides still apply.
+const style = document.createElement('style')
+style.id = 'github-markdown'
+style.textContent = `:where(:root[data-theme="light"]) {\n${lightCss}\n}\n:where(:root[data-theme="dark"]) {\n${darkCss}\n}`
+document.head.prepend(style)
+
+const app = new App()
+window.mdrwApp = app
+app.init().catch((err) => {
+  console.error(err)
+  const pre = document.createElement('pre')
+  pre.className = 'fatal-error'
+  pre.textContent = 'Errore all\'avvio: ' + (err && err.stack ? err.stack : err)
+  document.body.prepend(pre)
+})

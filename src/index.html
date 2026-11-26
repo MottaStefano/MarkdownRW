@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="it" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' file: data: blob: https: http:; font-src 'self' data:; connect-src 'self' ws://localhost:* http://localhost:*; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'self' about: blob:"
+    />
+    <title>Markdown RW</title>
+  </head>
+  <body class="app-body">
+    <div id="app">
+      <header id="toolbar"></header>
+      <div id="findbar" class="findbar" role="search"></div>
+      <div id="banner" hidden></div>
+      <main id="workspace" data-mode="wysiwyg">
+        <aside id="outline" hidden></aside>
+        <section id="pane-wysiwyg" class="pane pane-wysiwyg" aria-label="Documento impaginato">
+          <div class="page"><div id="wysiwyg"></div></div>
+        </section>
+        <section id="pane-source" class="pane pane-source" aria-label="Sorgente Markdown" hidden>
+          <div id="source"></div>
+        </section>
+        <section id="pane-preview" class="pane pane-preview" aria-label="Anteprima" hidden>
+          <div class="page"><article id="preview" class="markdown-body"></article></div>
+        </section>
+      </main>
+      <footer id="statusbar"></footer>
+    </div>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>
