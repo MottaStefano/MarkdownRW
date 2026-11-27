@@ -4,7 +4,7 @@ const path = require('node:path')
 const fs = require('node:fs')
 const { execFile } = require('node:child_process')
 const { fixOutlineTitles } = require('./pdf-outline.cjs')
-const { decodeBuffer, encodeText } = require('./encoding.cjs')
+const { decodeBuffer, encodeText, looksBinary } = require('./encoding.cjs')
 
 const PRELOAD = path.join(__dirname, 'preload.cjs')
 const RENDERER_DIR = path.join(__dirname, '..', 'dist', 'renderer')
@@ -89,7 +89,7 @@ async function readDocument(p) {
   if (stat.size > 50 * 1024 * 1024) throw new Error('Il file è troppo grande (oltre 50 MB).')
   const buf = await fs.promises.readFile(p)
   const d = decodeBuffer(buf)
-  return { path: p, name: path.basename(p), text: d.text, bom: d.bom, encoding: d.encoding, invalid: d.invalid }
+  return { path: p, name: path.basename(p), text: d.text, bom: d.bom, encoding: d.encoding, invalid: d.invalid, binary: looksBinary(d.text) }
 }
 
 // ================================================================ recovery of unsaved changes
@@ -373,7 +373,12 @@ function createWindow(initial = null) {
 }
 
 // Automated end-to-end tests: runs a script inside the window and writes its result.
+let e2eStarted = false
+
 function scheduleE2E(win, st) {
+  // the script runs in the first window only (it may open other windows)
+  if (e2eStarted) return
+  e2eStarted = true
   win.webContents.once('did-finish-load', () => {
     setTimeout(async () => {
       let result
@@ -427,7 +432,8 @@ async function openFileInNewWindow(p) {
     }
     return createWindow(doc)
   } catch (err) {
-    dialog.showErrorBox('Impossibile aprire il file', friendlyFsError(err, p))
+    // (not showErrorBox: it stops every window until it is closed)
+    dialog.showMessageBox({ type: 'error', title: 'Markdown RW', message: 'Impossibile aprire il file', detail: friendlyFsError(err, p), buttons: ['OK'] })
     return null
   } finally {
     opening.delete(key)
@@ -736,6 +742,13 @@ function registerIpc() {
         opening.delete(key)
       }
     }
+    // a file that cannot be read: the window that asked shows the reason
+    try {
+      const stat = await fs.promises.stat(p)
+      if (!stat.isFile()) throw Object.assign(new Error('Non è un file'), { code: 'EISDIR' })
+    } catch (err) {
+      return { error: friendlyFsError(err, p) }
+    }
     await openFileInNewWindow(p)
     return null
   })
@@ -952,6 +965,15 @@ function registerIpc() {
   ipcMain.handle('app:open-default-apps', () =>
     shell.openExternal('ms-settings:defaultapps?registeredAppUser=' + encodeURIComponent('Markdown RW')).catch(() => shell.openExternal('ms-settings:defaultapps')),
   )
+
+  // Automated tests only (MDRW_E2E): the open windows and the memory in use.
+  ipcMain.handle('e2e:info', () => {
+    if (!process.env.MDRW_E2E) return null
+    return {
+      windows: BrowserWindow.getAllWindows().map((w) => w.getTitle()),
+      memoryMB: Math.round(app.getAppMetrics().reduce((sum, m) => sum + m.memory.workingSetSize, 0) / 1024),
+    }
+  })
 
   // Automated tests only (MDRW_E2E): real keyboard/mouse input events.
   ipcMain.handle('e2e:input', async (e, events) => {
@@ -1194,7 +1216,11 @@ function parseCli(argv) {
   }
 }
 
+let cliRunning = false
+
 async function runCli(cli) {
+  cliRunning = true
+  let writing = null // the output file, once the PDF is ready
   try {
     if (!cli.input) throw new Error('Uso: "Markdown RW" --export-pdf file.md [--out file.pdf] [--page A4|A3|A5|B5|Letter|Legal|Tabloid|LxAmm] [--landscape] [--margin mm] [--serif] [--font-size pt]')
     const doc = await readDocument(cli.input)
@@ -1223,11 +1249,16 @@ async function runCli(cli) {
     }
     const data = await renderPdf(job)
     const out = cli.output || cli.input.replace(/\.[^.\\/]+$/, '') + '.pdf'
-    await fs.promises.writeFile(out, data)
+    // In one go: written in pieces while the app is closing (its only window,
+    // the hidden one that made the PDF, is gone), a large file was cut short.
+    writing = out
+    fs.writeFileSync(out, data)
     console.log('PDF creato: ' + out)
     app.exit(0)
   } catch (err) {
-    console.error('Errore: ' + (err.message || err))
+    let message = err && err.code ? friendlyFsError(err, writing || cli.input) : (err && err.message) || String(err)
+    if (writing && err && err.code === 'ENOENT') message = 'La cartella di destinazione non esiste: ' + path.dirname(writing)
+    console.error('Errore: ' + message)
     app.exit(1)
   }
 }
@@ -1266,6 +1297,8 @@ app.on('second-instance', async (_e, argv, cwd) => {
 })
 
 app.on('window-all-closed', () => {
+  // (an export from the command line ends by itself, when the file is written)
+  if (cliRunning) return
   if (process.platform !== 'darwin') app.quit()
 })
 

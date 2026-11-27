@@ -9,20 +9,59 @@ export function normalizeText(raw) {
   }
   const crlf = (text.match(/\r\n/g) || []).length
   const lf = (text.match(/(^|[^\r])\n/g) || []).length
-  const eol = crlf > 0 && crlf >= lf ? '\r\n' : '\n'
+  const cr = (text.match(/\r(?!\n)/g) || []).length
+  // the most common one wins; "\r" alone is the line ending of old Mac files
+  const eol = crlf > 0 && crlf >= lf && crlf >= cr ? '\r\n' : cr > lf ? '\r' : '\n'
   text = text.replace(/\r\n?/g, '\n')
   return { text, eol, bom }
 }
 
 export function denormalizeText(text, { eol = '\n', bom = false } = {}) {
-  let out = eol === '\r\n' ? text.replace(/\n/g, '\r\n') : text
+  let out = eol === '\r\n' ? text.replace(/\n/g, '\r\n') : eol === '\r' ? text.replace(/\n/g, '\r') : text
   if (bom) out = '﻿' + out
   return out
 }
 
+const LETTER = /[\p{L}\p{N}]/u
+const SPACE = /\s/
+
+/**
+ * Words and non-space characters of a text, in one pass (a word starts with a
+ * letter or a digit and goes on with letters, digits, apostrophes, "_" and "-").
+ */
+export function textStats(text) {
+  let words = 0
+  let chars = 0
+  let inWord = false
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i)
+    let letter
+    let space = false
+    if (c < 128) {
+      letter = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+      space = c === 32 || (c >= 9 && c <= 13)
+    } else if (c >= 0xd800 && c <= 0xdbff && i + 1 < text.length) {
+      // a character outside the basic plane: two code units, counted once
+      letter = LETTER.test(text.slice(i, i + 2))
+      i++
+    } else {
+      const ch = text[i]
+      letter = LETTER.test(ch)
+      space = !letter && SPACE.test(ch)
+    }
+    if (!space) chars++
+    if (letter) {
+      if (!inWord) words++
+      inWord = true
+    } else if (!(inWord && (c === 39 || c === 0x2019 || c === 95 || c === 45))) {
+      inWord = false
+    }
+  }
+  return { words, chars }
+}
+
 export function countWords(text) {
-  const m = text.match(/[\p{L}\p{N}][\p{L}\p{N}'’_-]*/gu)
-  return m ? m.length : 0
+  return textStats(text).words
 }
 
 /**

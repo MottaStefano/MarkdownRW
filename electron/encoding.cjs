@@ -22,6 +22,9 @@ function decodeBuffer(buf) {
   if (buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff) {
     return { text: new TextDecoder('utf-16be').decode(buf.subarray(2)), bom: true, encoding: 'utf16be', invalid: 0 }
   }
+  // UTF-16 without a byte order mark: in western text every other byte is zero
+  const wide = guessUtf16(buf)
+  if (wide) return { text: new TextDecoder(wide === 'utf16le' ? 'utf-16le' : 'utf-16be').decode(buf), bom: false, encoding: wide, invalid: 0 }
   try {
     return { text: new TextDecoder('utf-8', { fatal: true }).decode(buf), bom: false, encoding: 'utf8', invalid: 0 }
   } catch {
@@ -39,6 +42,36 @@ function decodeBuffer(buf) {
   }
   if (multibyte > 0 && multibyte >= 2 * invalid) return { text: lossy, bom: false, encoding: 'utf8', invalid }
   return { text: new TextDecoder('windows-1252').decode(buf), bom: false, encoding: 'windows-1252', invalid: 0 }
+}
+
+function guessUtf16(buf) {
+  const n = Math.min(buf.length, 8192) & ~1
+  if (n < 8 || buf.length % 2) return null
+  let even = 0
+  let odd = 0
+  for (let i = 0; i < n; i += 2) {
+    if (buf[i] === 0) even++
+    if (buf[i + 1] === 0) odd++
+  }
+  const half = n / 2
+  if (odd > half * 0.4 && even < half * 0.02) return 'utf16le'
+  if (even > half * 0.4 && odd < half * 0.02) return 'utf16be'
+  return null
+}
+
+/**
+ * True when the text is probably not text at all (a binary file with a text
+ * extension): it holds NUL characters or many other control characters.
+ */
+function looksBinary(text) {
+  const n = Math.min(text.length, 65536)
+  let control = 0
+  for (let i = 0; i < n; i++) {
+    const c = text.charCodeAt(i)
+    if (c === 0) return true
+    if (c < 32 && c !== 9 && c !== 10 && c !== 13 && c !== 12 && c !== 11 && c !== 27) control++
+  }
+  return n > 0 && control > n * 0.02
 }
 
 function encodeCp1252(text) {
@@ -62,14 +95,18 @@ function encodeText(text, encoding, bom) {
     if (b) return { buf: b, encoding }
     return { buf: Buffer.from(text, 'utf8'), encoding: 'utf8', converted: true }
   }
-  if (encoding === 'utf16le') return { buf: Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')]), encoding }
+  // (a file read without byte order mark is written without it)
+  if (encoding === 'utf16le') {
+    const b = Buffer.from(text, 'utf16le')
+    return { buf: bom === false ? b : Buffer.concat([Buffer.from([0xff, 0xfe]), b]), encoding }
+  }
   if (encoding === 'utf16be') {
     const b = Buffer.from(text, 'utf16le')
     b.swap16()
-    return { buf: Buffer.concat([Buffer.from([0xfe, 0xff]), b]), encoding }
+    return { buf: bom === false ? b : Buffer.concat([Buffer.from([0xfe, 0xff]), b]), encoding }
   }
   const body = Buffer.from(text, 'utf8')
   return { buf: bom ? Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), body]) : body, encoding: 'utf8' }
 }
 
-module.exports = { decodeBuffer, encodeText, encodeCp1252 }
+module.exports = { decodeBuffer, encodeText, encodeCp1252, looksBinary }

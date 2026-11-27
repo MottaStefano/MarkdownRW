@@ -2,7 +2,9 @@
 // Extra (non-rendered) attributes keep markdown details such as the bullet
 // character, list tightness or code fence, so edited blocks are re-serialized
 // as close as possible to the original style.
-import { Node, Mark, Extension } from '@tiptap/core'
+import { Node, Mark, Extension, InputRule } from '@tiptap/core'
+import { Plugin, PluginKey } from '@tiptap/pm/state'
+import emojiNames from 'markdown-it-emoji/lib/data/full.mjs'
 import { Document } from '@tiptap/extension-document'
 import { Paragraph } from '@tiptap/extension-paragraph'
 import { Text } from '@tiptap/extension-text'
@@ -16,7 +18,7 @@ import { Underline } from '@tiptap/extension-underline'
 import { Link } from '@tiptap/extension-link'
 import { HardBreak } from '@tiptap/extension-hard-break'
 import { HorizontalRule } from '@tiptap/extension-horizontal-rule'
-import { CodeBlockLowlight } from '@tiptap/extension-code-block-lowlight'
+import { CodeBlock } from '@tiptap/extension-code-block'
 import { BulletList, OrderedList, ListItem, TaskList, TaskItem, ListKeymap } from '@tiptap/extension-list'
 import { Table, TableRow, TableHeader, TableCell } from '@tiptap/extension-table'
 import { Image } from '@tiptap/extension-image'
@@ -24,10 +26,10 @@ import { Superscript } from '@tiptap/extension-superscript'
 import { Subscript } from '@tiptap/extension-subscript'
 import { Highlight } from '@tiptap/extension-highlight'
 import { Dropcursor, Gapcursor, UndoRedo, Placeholder, TrailingNode } from '@tiptap/extensions'
-import { createLowlight, common } from 'lowlight'
 import { resolveAssetUrl } from '../app/assets.js'
+import { markdownToDoc } from '../markdown/parse.js'
+import { codeHighlightPlugin, changedRange } from './highlight.js'
 
-export const lowlight = createLowlight(common)
 
 const hidden = (def) => ({ default: def, rendered: false })
 
@@ -62,14 +64,15 @@ function safeAttrsFromOpenTag(open) {
 
 // ---------------------------------------------------------------- marks
 
+// html: written as an HTML tag (<b>, <i>…); markup: "_" when the source used underscores
 const MdBold = Bold.extend({
   addAttributes() {
-    return { ...this.parent?.(), html: hidden(null) }
+    return { ...this.parent?.(), html: hidden(null), markup: hidden(null) }
   },
 })
 const MdItalic = Italic.extend({
   addAttributes() {
-    return { ...this.parent?.(), html: hidden(null) }
+    return { ...this.parent?.(), html: hidden(null), markup: hidden(null) }
   },
 })
 const MdStrike = Strike.extend({
@@ -243,6 +246,20 @@ const Emoji = Node.create({
   renderText({ node }) {
     return node.attrs.char || `:${node.attrs.name}:`
   },
+  // ":smile:" becomes the emoji while typing, as it does when the file is read
+  // (Backspace or Ctrl+Z right after brings the typed text back)
+  addInputRules() {
+    return [
+      new InputRule({
+        find: /:([A-Za-z0-9_+-]+):$/,
+        handler: ({ state, range, match }) => {
+          const name = match[1]
+          if (!Object.hasOwn(emojiNames, name)) return null
+          state.tr.replaceWith(range.from, range.to, this.type.create({ name, char: emojiNames[name] }))
+        },
+      }),
+    ]
+  },
 })
 
 const FootnoteRef = Node.create({
@@ -371,14 +388,119 @@ function makeMdRaw(view) {
 }
 
 function makeCodeBlock(view) {
-  const base = CodeBlockLowlight.extend({
+  const base = CodeBlock.extend({
     addAttributes() {
       return { ...this.parent?.(), fence: hidden('```'), info: hidden(null) }
     },
+    addProseMirrorPlugins() {
+      return [...(this.parent?.() || []), codeHighlightPlugin()]
+    },
     ...(view ? { addNodeView: () => view } : {}),
   })
-  return base.configure({ lowlight, defaultLanguage: null, enableTabIndentation: true })
+  return base.configure({ defaultLanguage: null, enableTabIndentation: true })
 }
+
+// What markdown cannot store is not kept in the editor either, so that what is
+// on screen is what will be read back from the saved file.
+// A table has exactly one header row (the first one), no merged cells and one
+// alignment per column: adding a row above the header makes the new row the
+// header, a new cell takes the alignment of its column, cells merged in a pasted
+// table are split. Inline code holds text only: no images or formulas.
+const BLANK_LINE = new RegExp('\n[ \t]*\n')
+
+const MarkdownRules = Extension.create({
+  name: 'markdownRules',
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        key: new PluginKey('mdRules'),
+        // (thousands of changes at once, as an undone "replace all": looking
+        // for new links in each of them would take seconds)
+        filterTransaction: (tr) => {
+          if (tr.steps.length > 100) tr.setMeta('preventAutolink', true)
+          return true
+        },
+        appendTransaction: (transactions, oldState, newState) => {
+          if (!transactions.some((tr) => tr.docChanged)) return null
+          const schema = newState.schema
+          const { tableHeader, tableCell } = schema.nodes
+          const code = schema.marks.code
+          const link = schema.marks.link
+          const ops = new Map() // position -> change (each node once)
+          const visit = (node, pos, parent) => {
+            if (ops.has(pos)) return false
+            // `code` cannot contain an image or a formula
+            if (node.isInline && !node.isText && code && code.isInSet(node.marks)) {
+              ops.set(pos, (tr) => tr.removeNodeMark(pos, code))
+              return false
+            }
+            // the text of a link cannot contain the reference to a note
+            if (node.type.name === 'footnoteRef' && link && link.isInSet(node.marks)) {
+              ops.set(pos, (tr) => tr.removeNodeMark(pos, link))
+              return false
+            }
+            // the lines of a code block turned into a paragraph: real line breaks
+            if (node.isText && parent && !parent.type.spec.code && /[\n\r]/.test(node.text)) {
+              ops.set(pos, (tr) => {
+                const marks = node.marks.filter((m) => m.type !== code)
+                const parts = []
+                node.text.split(/\r\n?|\n/).forEach((line, i) => {
+                  if (i > 0) parts.push(schema.nodes.hardBreak.create(null, null, marks))
+                  if (line) parts.push(schema.text(line, node.marks))
+                })
+                tr.replaceWith(pos, pos + node.nodeSize, parts)
+              })
+              return false
+            }
+            // an HTML region with blank lines is one protected block only at the
+            // top level: moved into a list or a quote, it is what it will be there
+            if (node.type.name === 'mdRaw') {
+              const src = node.attrs.source || ''
+              if (parent && parent.type.name !== 'doc' && node.attrs.kind === 'html' && BLANK_LINE.test(src)) {
+                ops.set(pos, (tr) => {
+                  const parts = markdownToDoc(src, schema, { fragment: true, nested: true }).doc.content
+                  if (parts.childCount > 1) tr.replaceWith(pos, pos + node.nodeSize, parts)
+                })
+              }
+              return false
+            }
+            if (node.type.name !== 'table') return true
+            const aligns = []
+            node.forEach((row, rowOffset, r) => {
+              row.forEach((cell, cellOffset, c) => {
+                if (r === 0) aligns[c] = cell.attrs.align || null
+                const type = r === 0 ? tableHeader : tableCell
+                const align = aligns[c] ?? null
+                const a = cell.attrs
+                if (cell.type !== type || (a.align || null) !== align || a.colspan !== 1 || a.rowspan !== 1) {
+                  const cellPos = pos + 1 + rowOffset + 1 + cellOffset
+                  ops.set(cellPos, (tr) => tr.setNodeMarkup(cellPos, type, { ...a, align, colspan: 1, rowspan: 1, colwidth: null }))
+                }
+              })
+            })
+            return true
+          }
+          // only the part of the document that changed (from the first to the
+          // last difference: blocks moved into a list are in between)
+          const range = changedRange(oldState.doc, newState.doc)
+          if (!range) return null
+          newState.doc.nodesBetween(range.from, range.to, visit)
+          if (!ops.size) return null
+          const tr = newState.tr
+          // from the end of the document, so that the positions stay valid
+          for (const pos of [...ops.keys()].sort((a, b) => b - a)) {
+            try {
+              ops.get(pos)(tr)
+            } catch (err) {
+              console.warn('[rules]', err)
+            }
+          }
+          return tr.steps.length ? tr : null
+        },
+      }),
+    ]
+  },
+})
 
 // Enter inside a table cell inserts a line break (GFM cells are single-line).
 const TableEnter = Extension.create({
@@ -405,14 +527,17 @@ export function createExtensions(opts = {}) {
     Text,
     Heading.configure({ levels: [1, 2, 3, 4, 5, 6] }),
     views.blockquote ? MdBlockquote.extend({ addNodeView: () => views.blockquote }) : MdBlockquote,
-    MdBold,
-    MdItalic,
-    MdStrike,
+    // Order = nesting order in the saved markdown: marks written as HTML tags
+    // come first (outside), so that emphasis is delimited by the tags
+    // (<sup>*x*</sup> always works, *<sup>x</sup>* not in the middle of a word).
     MdUnderline,
     Superscript,
     Subscript,
     Highlight.configure({ multicolor: false }),
     HtmlMark,
+    MdBold,
+    MdItalic,
+    MdStrike,
     MdLink,
     MdCode,
     MdHardBreak,
@@ -437,6 +562,7 @@ export function createExtensions(opts = {}) {
     makeMathBlock(views.mathBlock),
     makeMdRaw(views.mdRaw),
     TableEnter,
+    MarkdownRules,
     UndoRedo.configure({ depth: 300 }),
     Dropcursor.configure({ width: 2 }),
     Gapcursor,

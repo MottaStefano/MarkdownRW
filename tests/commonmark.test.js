@@ -9,30 +9,14 @@ import { getSchema } from '@tiptap/core'
 import { createExtensions } from '../src/editor/extensions.js'
 import { markdownToDoc } from '../src/markdown/parse.js'
 import { docToMarkdown } from '../src/markdown/serialize.js'
-import { createEditorMarkdownIt } from '../src/markdown/md-editor.js'
-import { collectFootnoteLabels } from '../src/markdown/plugins/footnote-editor.js'
+import { meaningDiff } from './stress/helpers.js'
 
 const schema = getSchema(createExtensions())
 const examples = JSON.parse(fs.readFileSync(path.join(__dirname, 'spec', 'commonmark-0.31.2.json'), 'utf8'))
 
-const md = createEditorMarkdownIt()
-md.renderer.rules.math_inline = (t, i) => `<m>${t[i].content}</m>`
-md.renderer.rules.math_block = (t, i) => `<M>${t[i].content}</M>`
-md.renderer.rules.footnote_ref = (t, i) => `<fn>${t[i].meta.label}</fn>`
-md.renderer.rules.footnote_def = (t, i) => `<fd>${t[i].content}</fd>`
-md.renderer.rules.emoji = (t, i) => `<e>${t[i].markup}</e>`
-const render = (text) =>
-  md
-    .render(text, { footnoteLabels: collectFootnoteLabels(text) })
-    .replace(/\s+/g, ' ')
-    .replace(/> </g, '><')
-    .replace(/<(p|h\d)> /g, '<$1>')
-    .trim()
-
-// Known, intentional differences after a full re-serialization (same visual result):
-//  168 / 413: equivalent nesting order of emphasis / <del>
-//  484 / 487: links with empty text are dropped
-const KNOWN = new Set([168, 413, 484, 487])
+// Known, intentional difference after a full re-serialization:
+//  484 / 487: links with empty text are dropped (there is nothing to click)
+const KNOWN = new Set([484, 487])
 
 describe('CommonMark spec examples', () => {
   const identity = []
@@ -49,7 +33,8 @@ describe('CommonMark spec examples', () => {
     }
     if (docToMarkdown(doc, meta) !== text) identity.push({ n: ex.example })
     const fresh = docToMarkdown(doc, null)
-    if (render(fresh) !== render(text)) {
+    // same rendered HTML, apart from the nesting order of inline tags
+    if (meaningDiff(text, fresh)) {
       if (!KNOWN.has(ex.example)) meaning.push({ n: ex.example, section: ex.section, text, fresh })
     }
     else {

@@ -65,6 +65,11 @@
 /* ---------------------------------------------------------------- visual editor */
 .md-editor { outline: none; min-height: 55vh; word-wrap: break-word; }
 .md-editor:focus { outline: none; }
+/* Very large documents: the blocks outside the window are skipped by the layout,
+   so a change costs the same as in a small document. Their height is estimated
+   until they are shown once. */
+.md-editor.is-large > * { content-visibility: auto; contain-intrinsic-size: auto 4em; }
+.md-editor.is-large .md-raw-badge { top: 2px; }
 .md-editor p.is-editor-empty:first-child::before {
   content: attr(data-placeholder);
   float: left;

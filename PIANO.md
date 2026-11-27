@@ -71,10 +71,11 @@ tests/           test automatici di "andata e ritorno" Markdown → editor → M
 
 Tutte le fasi sono completate.
 
-- **Test automatici** (`npm test`, 28 test): fedeltà byte per byte, stabilità e significato su documenti di prova e sui 652 esempi ufficiali della specifica CommonMark; casi limite del serializzatore; codifiche dei file; percorsi di immagini e link (compreso il blocco dei percorsi di rete).
+- **Test automatici** (`npm test`, 70 test): fedeltà byte per byte, stabilità e significato su documenti di prova e sui 652 esempi ufficiali della specifica CommonMark; casi limite del serializzatore; codifiche dei file; percorsi di immagini e link (compreso il blocco dei percorsi di rete); i casi trovati dagli stress test.
+- **Stress test** (`npm run test:stress`, versione 1.0.1): circa 1 600 file Markdown reali (100 000 blocchi) riletti e riscritti un blocco alla volta; oltre 300 000 operazioni casuali nell'editor visuale, ognuna seguita da "salva, rileggi, confronta"; nell'app desktop: tastiera reale, documenti fino a 25 MB, file con codifiche e contenuti anomali, venti finestre, chiusura forzata e ripristino, PDF di centinaia di pagine. I difetti trovati (una quarantina, quasi tutti casi in cui un blocco modificato veniva salvato con un significato diverso) sono corretti e coperti da test.
 - **Revisione indipendente del codice**: i problemi trovati (stato "modificato", file con codifica mista, doppie aperture, immagini con percorso assoluto, sicurezza dei link, casi del serializzatore, ripristino, impostazioni tra finestre) sono stati corretti e verificati.
 - **Test nell'app desktop**: apertura da riga di comando; modifica e salvataggio di file UTF-8 con BOM e CRLF e di file Windows-1252, con codifica e fine riga conservati e una sola riga cambiata; ricarica automatica dopo modifiche esterne; esportazione PDF in A4, A5 orizzontale e Letter con numeri di pagina e segnalibri.
-- **Installer**: `release\MarkdownRW-Setup-1.0.0.exe` (per utente, senza diritti di amministratore, con associazione dei file `.md`).
+- **Installer**: `release\MarkdownRW-Setup-1.0.1.exe` (per utente, senza diritti di amministratore, con associazione dei file `.md`).
 
 ## 9. Limiti noti
 

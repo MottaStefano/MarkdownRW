@@ -17,7 +17,7 @@ Il piano di progetto e le scelte tecniche sono descritti in [PIANO.md](PIANO.md)
 
 ## Installazione
 
-1. Esegui `release\MarkdownRW-Setup-1.0.0.exe`.
+1. Esegui `release\MarkdownRW-Setup-1.0.1.exe`.
 2. Windows potrebbe mostrare l'avviso *"Windows ha protetto il PC"*: l'installer non è firmato digitalmente. Fai clic su **Ulteriori informazioni → Esegui comunque**.
 3. L'installazione è per il solo utente corrente e non richiede permessi di amministratore. Vengono creati i collegamenti sul desktop e nel menu Start.
 
@@ -61,16 +61,23 @@ La barra degli strumenti funziona in tutte le viste: nella vista *Sorgente* inse
 - **Link**: si aprono con `Ctrl+clic`; i link ad altri file `.md` li aprono in Markdown RW, le ancore (`#sezione`) portano al titolo corrispondente. Documenti, PDF e immagini collegati si aprono con il loro programma; per sicurezza gli altri tipi di file (programmi, script…) vengono solo mostrati nella loro cartella, e i percorsi di rete (`\\server\…`) non vengono mai aperti né caricati.
 - **Immagini**: incollale con `Ctrl+V` o trascinale nel documento; vengono salvate nella cartella `images/` accanto al file (la cartella si cambia nelle impostazioni).
 - **Formule** LaTeX (`$…$` e `$$…$$`), **diagrammi** Mermaid, **note a piè di pagina**, **riquadri** `> [!NOTE]`: come su GitHub.
+- **Emoji**: scrivendo `:smile:` compare 😄, come su GitHub (subito dopo, `Ctrl+Z` riporta il testo scritto).
+- **Tabelle**: come in Markdown, la prima riga è sempre l'intestazione e l'allineamento vale per tutta la colonna; nel PDF le tabelle più larghe della pagina vengono rimpicciolite per starci.
+- **Blocchi protetti**: il testo che scrivi nel loro sorgente viene riletto come Markdown; se diventa testo normale, il blocco torna modificabile come il resto.
 - **Correttore ortografico** con suggerimenti nel menu del tasto destro.
 - **Sola lettura**: il lucchetto nella barra di stato impedisce modifiche accidentali (si può attivare per tutti i file nelle impostazioni).
 - Se il file viene modificato da un altro programma, Markdown RW lo ricarica (o chiede cosa fare se hai modifiche non salvate).
 - **Ripristino automatico**: le modifiche non salvate vengono messe al sicuro ogni 20 secondi; dopo una chiusura imprevista (crash, riavvio di Windows per gli aggiornamenti) il documento si riapre con le modifiche e puoi salvarle o scartarle.
 - **Schermata iniziale** con i file recenti quando apri l'app senza un documento.
+- **Documenti molto grandi**: restano modificabili anche file di diversi megabyte. Un file con un paragrafo di migliaia di righe consecutive (un log, un elenco di valori senza righe vuote) si apre nella vista *Sorgente*, l'unica in cui resta fluido.
+- **File che non sono testo**: se apri per errore un file binario, viene mostrato in sola lettura, così un tasto premuto e un salvataggio non lo rovinano.
 - **Esporta in HTML** e **Copia come testo formattato** (per incollare in Word o in una e-mail) nel menu *File*.
 
 ### Fedeltà al file originale
 
-Salvando, i blocchi del documento che non hai modificato vengono riscritti **identici** all'originale; vengono rigenerati solo quelli che hai toccato. Si conservano codifica (UTF-8, UTF-8 con BOM, UTF-16, Windows-1252), fine riga (CRLF o LF, modificabile dalla barra di stato) e righe vuote. Il salvataggio passa da un file temporaneo, quindi un disco pieno o un'interruzione non lasciano mai il documento troncato. Gli elementi che l'editor visuale non sa modificare (HTML libero, intestazione YAML, definizioni di link e di note) compaiono come **blocchi protetti**: si vedono impaginati e si modificano con un doppio clic.
+Salvando, i blocchi del documento che non hai modificato vengono riscritti **identici** all'originale; vengono rigenerati solo quelli che hai toccato. Si conservano codifica (UTF-8, UTF-8 con BOM, UTF-16 con o senza BOM, Windows-1252), fine riga (CRLF, LF o il vecchio CR; modificabile dalla barra di stato) e righe vuote. Il salvataggio passa da un file temporaneo, quindi un disco pieno o un'interruzione non lasciano mai il documento troncato; se non hai modificato nulla, il file non viene riscritto.
+
+Ogni blocco rigenerato viene **riletto per controllo**: se il Markdown appena scritto non corrisponde a quello che vedi (capita con combinazioni insolite di grassetto, corsivo, apici e indirizzi web attaccati al testo), viene scritto in una forma più esplicita, ad esempio `<em>…</em>` al posto degli asterischi. Gli elementi che l'editor visuale non sa modificare (HTML libero, intestazione YAML, definizioni di link e di note) compaiono come **blocchi protetti**: si vedono impaginati e si modificano con un doppio clic.
 
 ### Esportazione da riga di comando
 
@@ -96,7 +103,8 @@ npm install
 | :--- | :--- |
 | `npm run dev` | Interfaccia nel browser con ricaricamento automatico (http://localhost:5173, `?guida` apre la guida) |
 | `npm start` | Compila e avvia l'app desktop |
-| `npm test` | Test automatici (fedeltà Markdown, 652 esempi della specifica CommonMark) |
+| `npm test` | Test automatici (fedeltà Markdown, 652 esempi della specifica CommonMark, casi trovati dagli stress test) |
+| `npm run test:stress` | Stress test: file Markdown reali e sessioni di modifiche casuali (vedi sotto) |
 | `npm run dist` | Crea l'installer in `release\` |
 
 Per i test end-to-end dell'app desktop (`electron .` oppure l'eseguibile installato) ci sono alcune variabili d'ambiente, ignorate nell'uso normale:
@@ -104,8 +112,20 @@ Per i test end-to-end dell'app desktop (`electron .` oppure l'eseguibile install
 | Variabile | Effetto |
 | :--- | :--- |
 | `MDRW_USER_DATA` | cartella delle impostazioni separata (per non toccare quella reale) |
-| `MDRW_E2E`, `MDRW_E2E_OUT` | esegue lo script JS indicato nella finestra (con accesso a `window.mdrwApp` e a `window.mdrw.e2eInput` per veri eventi di tastiera), salva il risultato in JSON e chiude l'app |
+| `MDRW_E2E`, `MDRW_E2E_OUT` | esegue lo script JS indicato nella prima finestra (con accesso a `window.mdrwApp`, a `window.mdrwApp.debug` per rileggere il Markdown, a `window.mdrw.e2eInput` per veri eventi di tastiera e mouse e a `window.mdrw.e2eInfo` per l'elenco delle finestre), salva il risultato in JSON e chiude l'app |
 | `MDRW_CAPTURE`, `MDRW_CAPTURE_DELAY`, `MDRW_CAPTURE_EXIT` | salva uno screenshot PNG della finestra dopo il ritardo indicato (ms) |
+
+Gli **stress test** (`tests/stress/`) non fanno parte dei test normali perché durano alcuni minuti:
+
+- `corpus.stress.js` legge tutti i file `.md` di una o più cartelle e controlla che ognuno torni identico se non viene toccato, e che riscrivendo un blocco alla volta il significato non cambi;
+- `edit-fuzz.stress.js` esegue nell'editor visuale migliaia di operazioni casuali (digitazione, formati, elenchi, tabelle, link, incolla, annulla, salva e riapri) e dopo ognuna salva, rilegge e confronta: quello che si vede deve essere quello che si salva.
+
+| Variabile | Effetto |
+| :--- | :--- |
+| `MDRW_CORPUS` | cartelle con i file da usare, separate da `;` (predefinito: i README in `node_modules`) |
+| `MDRW_FUZZ_SEEDS`, `MDRW_FUZZ_OPS`, `MDRW_FUZZ_DOCS` | sessioni per documento, operazioni per sessione, numero di documenti |
+| `MDRW_FUZZ_SEED`, `MDRW_FUZZ_ONLY` | per ripetere una sessione: primo seme e parte del nome del file |
+| `MDRW_STRESS_REPORT` | file JSON in cui scrivere il dettaglio dei casi falliti |
 
 Su GitHub ogni push esegue i test (GitHub Actions). Creando un tag `v…` (ad esempio `git tag v1.0.1` e `git push --tags`) viene compilato l'installer e pubblicato come *release*.
 
@@ -124,5 +144,8 @@ tests/          test automatici
 - L'installer non è firmato digitalmente (vedi l'avviso di SmartScreen sopra).
 - Il Markdown non ha colori del testo, allineamento dei paragrafi o dimensioni dei caratteri: per restare compatibile con GitHub l'editor non li offre. Sottolineato ed evidenziato vengono salvati come `<ins>` e `<mark>`.
 - I blocchi HTML che racchiudono altro Markdown (ad esempio `<details>` o `<div align="center">`) si vedono impaginati ma, nella vista *Impaginato*, si modificano con un doppio clic sul loro sorgente.
-- Un file con terminazioni di riga miste (CRLF e LF insieme) viene uniformato al primo salvataggio.
+- Un file con terminazioni di riga miste (CRLF e LF insieme) viene uniformato al primo salvataggio dopo una modifica.
+- Un indirizzo web scritto come semplice testo diventa un link quando il file viene riaperto, come su GitHub: togliere il link a un indirizzo non ha effetto duraturo.
+- Nella vista *Impaginato* un singolo paragrafo di migliaia di righe è lento da modificare (per questo quei file si aprono nella vista *Sorgente*).
+- Un elenco che contiene una definizione di link (`[rif]: indirizzo`), oppure voci normali e caselle insieme, è un blocco protetto.
 - Un file UTF-8 con qualche byte non valido viene aperto comunque (con un avviso): i caratteri illeggibili sono indicati con `�` e restano così al salvataggio.

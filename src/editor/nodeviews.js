@@ -79,9 +79,11 @@ function codeBlockView(hooks) {
     const applyLanguage = () => {
       const pos = getPos()
       if (typeof pos !== 'number') return
-      const lang = input.value.trim() || null
-      if (lang === (current.attrs.language || null)) return
-      editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, language: lang, info: lang }))
+      // the language is the first word; what follows it stays in the "info" of the block
+      const info = input.value.replace(/`/g, '').trim().replace(/\s+/g, ' ') || null
+      const lang = info ? info.split(' ')[0] : null
+      if (lang === (current.attrs.language || null) && info === (current.attrs.info || lang)) return
+      editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, language: lang, info }))
     }
     input.addEventListener('change', applyLanguage)
     input.addEventListener('keydown', (e) => {
@@ -273,6 +275,7 @@ function rawView(hooks) {
         const pos = getPos()
         if (apply && typeof pos === 'number' && changed) {
           if (!value.trim()) editor.view.dispatch(editor.state.tr.delete(pos, pos + current.nodeSize))
+          else if (hooks.applyRawEdit) hooks.applyRawEdit(pos, current, value)
           else editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, source: value }))
         } else if (changed) {
           hooks.rawEditDone?.()

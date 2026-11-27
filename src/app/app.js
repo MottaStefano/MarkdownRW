@@ -11,7 +11,7 @@ import {
 } from '../ui/dialogs.js'
 import { icon } from '../ui/icons.js'
 import { platform, isDesktop } from './platform.js'
-import { normalizeText, denormalizeText, countWords, markdownToPlainText } from '../markdown/text-io.js'
+import { normalizeText, denormalizeText, textStats, markdownToPlainText } from '../markdown/text-io.js'
 import { setDocumentBase, getDocumentBase, resolveAssetUrl, resolveLocalPath, isWebUrl } from './assets.js'
 import { renderMarkdown, enhance, waitForImages } from '../markdown/render.js'
 import { slugify } from '../markdown/plugins/render-extras.js'
@@ -34,6 +34,7 @@ const DEFAULT_SETTINGS = {
   pdf: { ...DEFAULT_PDF_OPTIONS },
 }
 
+const HEAVY_BLOCK = 6000 // pieces of one paragraph (see WysiwygEditor.heaviestBlock)
 const MD_EXT = /\.(md|markdown|mdown|mkd|mkdn|mdwn|mdtxt|mdtext|txt)$/i
 const MODE_LABELS = { wysiwyg: 'Impaginato', source: 'Sorgente', split: 'Affiancato' }
 
@@ -202,6 +203,7 @@ export class App {
       encoding: payload.encoding || 'utf8',
       savedText: n.text,
       untitledGuide: !!payload.untitledGuide,
+      repair: payload.invalid > 0,
     }
     setDocumentBase(this.doc.path)
     if (!this.doc.path) platform.setDocInfo({ name: this.doc.name })
@@ -210,9 +212,13 @@ export class App {
     this.wysiwyg.setMarkdown(n.text)
     this.source.setText(n.text)
     this.preview.invalidate()
-    const wanted = keepView ? this.mode : this.settings.defaultMode === 'last' ? this.settings.lastMode || 'wysiwyg' : this.settings.defaultMode
+    let wanted = keepView ? this.mode : this.settings.defaultMode === 'last' ? this.settings.lastMode || 'wysiwyg' : this.settings.defaultMode
+    // thousands of lines with no empty line between them (a log, a list of
+    // values) are one single paragraph: the source view handles it without effort
+    const heavy = !keepView && wanted !== 'source' && this.wysiwyg.heaviestBlock() > HEAVY_BLOCK
+    if (heavy) wanted = 'source'
     this.applyMode(wanted)
-    this.setReadOnly(keepView ? this.readOnly : isDesktop && !!this.settings.openReadOnly && !!this.doc.path)
+    this.setReadOnly(keepView ? this.readOnly : !!payload.binary || (isDesktop && !!this.settings.openReadOnly && !!this.doc.path))
     this.dirty = false
     platform.setDirty(false)
     this.updateTitle()
@@ -226,6 +232,20 @@ export class App {
     }
     this.updateWelcome(true)
     this.hideBanner('encoding')
+    this.hideBanner('binary')
+    this.hideBanner('heavy')
+    if (heavy) {
+      this.showBanner('heavy', 'Questo documento contiene un paragrafo di migliaia di righe: è aperto nella vista Sorgente, dove resta fluido.', [
+        { label: 'Ho capito', onClick: () => {} },
+      ])
+    }
+    if (payload.binary) {
+      // a program, an image or another non-text file with a .md name: one key
+      // press and a save would ruin it
+      this.showBanner('binary', 'Questo file non sembra un file di testo (contiene dati binari). Per non rovinarlo è aperto in sola lettura.', [
+        { label: 'Modifica comunque', onClick: () => this.setReadOnly(false) },
+      ])
+    }
     if (payload.invalid > 0) {
       this.showBanner(
         'encoding',
@@ -393,11 +413,17 @@ export class App {
 
   afterChange() {
     const md = this.refreshDirty()
-    const plain = this.mode === 'wysiwyg' ? this.wysiwyg.getPlainText() : markdownToPlainText(md)
-    const words = countWords(plain)
-    const chars = plain.replace(/\s/g, '').length
-    this.st.words.textContent = `${words.toLocaleString('it-IT')} parole · ${chars.toLocaleString('it-IT')} caratteri`
+    // counting the words of a very large document takes a while: not while typing
+    clearTimeout(this.statsTimer)
+    if (md.length > 1500000) this.statsTimer = setTimeout(() => this.updateStats(), 1500)
+    else this.updateStats(md)
     if (this.outlineVisible) this.refreshOutline()
+  }
+
+  updateStats(md = this.getMarkdown()) {
+    const plain = this.mode === 'wysiwyg' ? this.wysiwyg.getPlainText() : markdownToPlainText(md)
+    const { words, chars } = textStats(plain)
+    this.st.words.textContent = `${words.toLocaleString('it-IT')} parole · ${chars.toLocaleString('it-IT')} caratteri`
   }
 
   scheduleUi() {
@@ -558,7 +584,14 @@ export class App {
 
   async save({ as = false } = {}) {
     this.commitPending()
-    const md = this.getMarkdown()
+    const md = this.refreshDirty()
+    // Nothing changed: the file is left alone (writing it again would change its
+    // date and, in a file with mixed line endings, make them all the same).
+    // (a file with unreadable bytes is written again on request: saving repairs it)
+    if (!as && this.doc.path && !this.dirty && !this.doc.repair) {
+      this.toast('Nessuna modifica da salvare', 1500)
+      return true
+    }
     const payload = {
       text: denormalizeText(md, { eol: this.doc.eol, bom: false }),
       bom: this.doc.bom,
@@ -580,6 +613,7 @@ export class App {
     if (res.name) this.doc.name = res.name
     if (res.encoding) this.doc.encoding = res.encoding
     this.doc.untitledGuide = false
+    this.doc.repair = false
     this.doc.savedText = md
     this.doc.savedEol = this.doc.eol
     if (pathChanged) setDocumentBase(this.doc.path)
@@ -973,9 +1007,11 @@ ${box.innerHTML}
   }
 
   updateEncodingInfo() {
-    this.st.eol.textContent = this.doc.eol === '\r\n' ? 'CRLF' : 'LF'
-    const enc = this.doc.encoding === 'windows-1252' ? 'Windows-1252' : 'UTF-8'
-    this.st.enc.textContent = enc + (this.doc.bom ? ' (BOM)' : '')
+    // "\r" alone: old Mac files (a click switches to LF, then CRLF ⇄ LF)
+    this.st.eol.textContent = this.doc.eol === '\r\n' ? 'CRLF' : this.doc.eol === '\r' ? 'CR' : 'LF'
+    const names = { 'windows-1252': 'Windows-1252', utf16le: 'UTF-16 LE', utf16be: 'UTF-16 BE' }
+    const enc = names[this.doc.encoding] || 'UTF-8'
+    this.st.enc.textContent = enc + (this.doc.bom && enc === 'UTF-8' ? ' (BOM)' : '')
   }
 
   // ================================================================ chrome: status bar, toast, banner, bubble

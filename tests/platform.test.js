@@ -2,9 +2,10 @@ import { describe, it, expect, afterEach } from 'vitest'
 import { createRequire } from 'node:module'
 import { setDocumentBase, resolveAssetUrl, resolveLocalPath } from '../src/app/assets.js'
 import { renderMarkdown } from '../src/markdown/render.js'
+import { normalizeText, denormalizeText, textStats } from '../src/markdown/text-io.js'
 
 const require = createRequire(import.meta.url)
-const { decodeBuffer, encodeText } = require('../electron/encoding.cjs')
+const { decodeBuffer, encodeText, looksBinary } = require('../electron/encoding.cjs')
 
 describe('file encoding', () => {
   const roundTrip = (buf) => {
@@ -36,6 +37,42 @@ describe('file encoding', () => {
     expect(d.text).toBe('perché è così \uFFFD fine')
     // accents are not double-encoded on save
     expect(out.toString('utf8')).toBe('perché è così \uFFFD fine')
+  })
+})
+
+describe('difficult files', () => {
+  it('reads UTF-16 without byte order mark and writes it back the same', () => {
+    for (const enc of ['utf16le', 'utf16be']) {
+      const buf = Buffer.from('# Titolo\n\nTesto senza segno di ordine dei byte.\n', 'utf16le')
+      if (enc === 'utf16be') buf.swap16()
+      const d = decodeBuffer(buf)
+      expect(d.encoding).toBe(enc)
+      expect(d.bom).toBe(false)
+      expect(d.text.startsWith('# Titolo')).toBe(true)
+      expect(encodeText(d.text, d.encoding, d.bom).buf.equals(buf)).toBe(true)
+    }
+  })
+
+  it('recognises a file that is not text', () => {
+    expect(looksBinary('# Titolo\n\ntesto normale, con tab\te form feed\f\n')).toBe(false)
+    expect(looksBinary('testo' + String.fromCharCode(0) + 'con un NUL')).toBe(true)
+    expect(looksBinary(Array.from({ length: 400 }, (_, i) => String.fromCharCode(1 + (i % 8))).join(''))).toBe(true)
+    expect(looksBinary('')).toBe(false)
+  })
+
+  it('keeps the line endings of the file: CRLF, LF and the old Mac CR', () => {
+    for (const eol of ['\r\n', '\n', '\r']) {
+      const raw = ['# T', '', 'uno', 'due', ''].join(eol)
+      const n = normalizeText(raw)
+      expect(n.eol).toBe(eol)
+      expect(n.text).toBe('# T\n\nuno\ndue\n')
+      expect(denormalizeText(n.text, n)).toBe(raw)
+    }
+  })
+
+  it('counts words and characters as the status bar shows them', () => {
+    expect(textStats("L'albero è alto 12 metri: snake_case, e-mail.")).toEqual({ words: 7, chars: 39 })
+    expect(textStats('')).toEqual({ words: 0, chars: 0 })
   })
 })
 

@@ -6,11 +6,13 @@ import { TableMap, selectionCell } from '@tiptap/pm/tables'
 import { createExtensions } from './extensions.js'
 import { createNodeViews, commitOpenRawEditors, hasOpenRawEditors } from './nodeviews.js'
 import { SearchExtension, setSearchQuery, clearSearch, searchStep, searchReplace, searchReplaceAll } from './search.js'
-import { markdownToDoc, markdownToBlocksJSON } from '../markdown/parse.js'
-import { docToMarkdownWithMap, serializeFragment } from '../markdown/serialize.js'
+import { markdownToDoc } from '../markdown/parse.js'
+import { docToMarkdown, docToMarkdownWithMap, serializeFragment } from '../markdown/serialize.js'
 import { markdownToPlainText } from '../markdown/text-io.js'
 
 const MARKDOWN_HINT = /(^|\n)\s{0,3}(#{1,6}\s|[-*+]\s|\d{1,9}[.)]\s|>\s?|```|~~~|\|.*\|\s*$|\$\$)|\*\*[^*\n]+\*\*|__[^_\n]+__|\[[^\]\n]+\]\([^)\n]+\)|!\[[^\]\n]*\]\(|`[^`\n]+`|~~[^~\n]+~~/
+
+const LARGE_DOCUMENT = 2000 // top-level blocks
 
 export class WysiwygEditor {
   constructor(el, { scrollEl, hooks = {} }) {
@@ -48,6 +50,7 @@ export class WysiwygEditor {
             editMath: (info) => hooks.editMath?.(info),
             rawInput: () => hooks.rawInput?.(),
             rawEditDone: () => hooks.onChange?.(),
+            applyRawEdit: (pos, node, value) => this.applyRawEdit(pos, node, value),
           }),
           placeholder: 'Scrivi qui…  Usa la barra in alto per titoli, grassetto, elenchi, tabelle, formule e simboli.',
         }),
@@ -77,7 +80,10 @@ export class WysiwygEditor {
           },
         },
       },
-      onUpdate: () => hooks.onChange?.(),
+      onUpdate: () => {
+        this.markLarge()
+        hooks.onChange?.()
+      },
       onSelectionUpdate: () => hooks.onSelection?.(),
       onFocus: () => hooks.onSelection?.(),
       onBlur: () => setTimeout(() => hooks.onSelection?.(), 150),
@@ -99,7 +105,32 @@ export class WysiwygEditor {
       selection: Selection.findFrom(doc.resolve(0), 1, true) || Selection.atStart(doc),
     })
     this.editor.view.updateState(state)
+    this.markLarge()
     this.hooks.onSelection?.()
+  }
+
+  /**
+   * The largest number of pieces (words runs, line breaks…) in one block. A
+   * paragraph of thousands of lines is one block: every key press makes the
+   * browser and the editor go through all of it.
+   */
+  heaviestBlock() {
+    let max = 0
+    this.editor.state.doc.descendants((node) => {
+      if (!node.isTextblock) return true
+      if (node.childCount > max) max = node.childCount
+      return false
+    })
+    return max
+  }
+
+  // In a very large document the blocks outside the window are not laid out
+  // (CSS content-visibility): typing stays fluid when a paragraph changes height.
+  markLarge() {
+    const large = this.editor.state.doc.childCount > LARGE_DOCUMENT
+    if (large === this.large) return
+    this.large = large
+    this.editor.view.dom.classList.toggle('is-large', large)
   }
 
   isPristine() {
@@ -122,8 +153,13 @@ export class WysiwygEditor {
   }
 
   getMarkdown() {
-    if (this.isPristine()) return this.loadedText
-    return docToMarkdownWithMap(this.editor.state.doc, this.meta).markdown
+    const doc = this.editor.state.doc
+    if (doc === this.loadedDoc) return this.loadedText
+    // asked several times for the same document (modified state, recovery copy, save)
+    if (!this.written || this.written.doc !== doc || this.written.meta !== this.meta) {
+      this.written = { doc, meta: this.meta, markdown: docToMarkdown(doc, this.meta) }
+    }
+    return this.written.markdown
   }
 
   loadedBlockLines() {
@@ -236,15 +272,46 @@ export class WysiwygEditor {
   }
 
   insertMarkdown(text) {
-    const schema = this.editor.schema
-    const nodes = markdownToBlocksJSON(text).map((j) => {
-      const n = schema.nodeFromJSON(j)
-      n.check()
-      return n
-    })
+    if (!text.trim()) return
+    // same reading as for a file, so the pasted blocks are the ones a reopened file would show
+    const nodes = []
+    // inside a list item or a quote (a table cell only holds text: blocks go after the table)
+    const $from = this.editor.state.selection.$from
+    let nested = false
+    for (let d = $from.depth - 1; d > 0; d--) {
+      if (/^(listItem|taskItem|blockquote)$/.test($from.node(d).type.name)) nested = true
+    }
+    markdownToDoc(text, this.editor.schema, { fragment: true, nested }).doc.forEach((n) => nodes.push(n))
     if (!nodes.length) return
     const slice = Slice.maxOpen(Fragment.from(nodes))
     this.editor.view.dispatch(this.editor.state.tr.replaceSelection(slice).scrollIntoView())
+  }
+
+  // The text written in a protected block is read as the file will be read when
+  // it is reopened: what is ordinary markdown becomes ordinary, editable blocks.
+  applyRawEdit(pos, node, value) {
+    const { state, view, schema } = this.editor
+    let nodes = []
+    try {
+      const footnoteLabels = []
+      state.doc.descendants((n) => {
+        if (n.type.name === 'footnoteRef') footnoteLabels.push(n.attrs.label)
+        return !n.isTextblock || n.childCount > 0
+      })
+      // a front matter can only be the first block of the file
+      const nested = state.doc.resolve(pos).depth > 0
+      markdownToDoc(value, schema, { fragment: pos !== 0, nested, footnoteLabels }).doc.forEach((n) => nodes.push(n))
+    } catch (err) {
+      console.warn('raw block not parsed', err)
+      nodes = []
+    }
+    if (!nodes.length) nodes = [node.type.create({ ...node.attrs, source: value })]
+    try {
+      view.dispatch(state.tr.replaceWith(pos, pos + node.nodeSize, nodes))
+    } catch {
+      // the new blocks do not fit there (inside a table…): keep the block protected
+      view.dispatch(state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, source: value }))
+    }
   }
 
   editSelectedAtom() {
@@ -423,10 +490,13 @@ export class WysiwygEditor {
         if (arg.pos != null) {
           const node = e.state.doc.nodeAt(arg.pos)
           if (!node) return false
-          e.view.dispatch(e.state.tr.setNodeMarkup(arg.pos, undefined, { ...node.attrs, latex: arg.latex }))
+          // an emptied formula is removed: markdown cannot store an empty one
+          if (!String(arg.latex || '').trim()) e.view.dispatch(e.state.tr.delete(arg.pos, arg.pos + node.nodeSize))
+          else e.view.dispatch(e.state.tr.setNodeMarkup(arg.pos, undefined, { ...node.attrs, latex: arg.latex }))
           e.commands.focus()
           return true
         }
+        if (!String(arg.latex || '').trim()) return false
         return arg.display
           ? c().insertContent({ type: 'mathBlock', attrs: { latex: arg.latex, syntax: 'dollars', fence: '$$' } }).run()
           : c().insertContent({ type: 'mathInline', attrs: { latex: arg.latex, syntax: '$' } }).run()
@@ -480,7 +550,7 @@ export class WysiwygEditor {
 
   applyImage({ src, alt, title }) {
     const e = this.editor
-    const attrs = { src, alt: alt || '', title: title || null }
+    const attrs = { src, alt: (alt || '').split(/\s+/).filter(Boolean).join(' '), title: title || null }
     const sel = e.state.selection
     if (sel instanceof NodeSelection && sel.node.type.name === 'image') {
       e.view.dispatch(e.state.tr.setNodeMarkup(sel.from, undefined, { ...sel.node.attrs, ...attrs }))

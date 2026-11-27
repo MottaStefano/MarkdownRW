@@ -24,8 +24,14 @@ body.print-body { margin: 0; background: #fff; color: #1f2328; }
 .print-body .markdown-body img,
 .print-body .markdown-body tr { break-inside: avoid; }
 .print-body .markdown-body pre { white-space: pre-wrap; word-wrap: break-word; overflow: visible; }
-.print-body .markdown-body pre code { white-space: pre-wrap !important; }
+/* On paper nothing can scroll: long lines of code are wrapped (also where there
+   is no space to break at), wide tables are fitted to the page. */
+.print-body .markdown-body pre code { white-space: pre-wrap !important; overflow-wrap: anywhere !important; word-break: break-word !important; }
 .print-body .markdown-body table { display: table; width: auto; max-width: 100%; overflow: visible; }
+/* (a table wider than the page is scaled down by print/main.js; one that would
+   need less than half size also breaks its words) */
+.print-body .markdown-body table.wrap-anywhere th,
+.print-body .markdown-body table.wrap-anywhere td { overflow-wrap: anywhere; }
 .print-body .markdown-body img { max-width: 100%; }
 .print-body .markdown-body .mermaid-diagram svg { max-width: 100%; max-height: 70vh; width: auto; height: auto; }
 .print-body .markdown-body .mermaid-block { break-inside: avoid; }

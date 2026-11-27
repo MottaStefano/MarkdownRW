@@ -25,6 +25,7 @@ Seleziona del testo e usa la barra in alto, oppure le scorciatoie:
 - Titoli dal menu **Testo normale ▾** oppure `Ctrl+Alt+1` … `Ctrl+Alt+6`
 - Link `Ctrl+K`: per aprirlo tieni premuto **Ctrl** e fai clic
 - Simboli speciali con il pulsante **Ω**: → ≤ ≥ ± × ÷ ° µ α β γ ∑ ∫ ∞ ✓ €
+- Emoji scrivendone il nome tra due punti, come su GitHub: `:smile:` diventa :smile:
 
 Gli stessi pulsanti funzionano anche nella vista *Sorgente*: inseriscono la sintassi Markdown al posto tuo.
 
@@ -54,7 +55,7 @@ Elenco di attività (`Ctrl+Maiusc+9`), con caselle cliccabili:
 
 ## Tabelle
 
-Inserisci una tabella dal pulsante **Tabella ▾** scegliendo righe e colonne. Quando il cursore è dentro una tabella, lo stesso menu permette di aggiungere o eliminare righe e colonne e di allineare il contenuto.
+Inserisci una tabella dal pulsante **Tabella ▾** scegliendo righe e colonne. Quando il cursore è dentro una tabella, lo stesso menu permette di aggiungere o eliminare righe e colonne e di allineare il contenuto. Come in Markdown, la prima riga è sempre l'intestazione e l'allineamento vale per l'intera colonna.
 
 | Elemento | Simbolo | Massa atomica |
 | :------- | :-----: | ------------: |
@@ -123,7 +124,7 @@ Per forzare un salto pagina usa **Altro ▾ → Interruzione di pagina**.
 
 ## Fedeltà al file originale
 
-Quando salvi, le parti del documento che non hai toccato vengono riscritte **identiche** all'originale: Markdown RW rigenera solo i blocchi modificati. Codifica, fine riga (CRLF/LF) e righe vuote vengono conservati.
+Quando salvi, le parti del documento che non hai toccato vengono riscritte **identiche** all'originale: Markdown RW rigenera solo i blocchi modificati, e li rilegge per controllare che dicano quello che vedi. Codifica, fine riga (CRLF/LF) e righe vuote vengono conservati.
 
 ## Scorciatoie utili
 

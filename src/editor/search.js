@@ -58,6 +58,8 @@ function decorate(doc, matches, current) {
 
 const empty = { query: null, re: null, matches: [], current: -1, decorations: DecorationSet.empty }
 
+const LAZY_SIZE = 400000 // characters
+
 export const SearchExtension = Extension.create({
   name: 'mdSearch',
   addProseMirrorPlugins() {
@@ -84,6 +86,19 @@ export const SearchExtension = Extension.create({
               return { query, re, matches, current, decorations: decorate(newState.doc, matches, current) }
             }
             if (tr.docChanged && value.query) {
+              // In a large document searching again at every key press makes
+              // typing slow: the matches just follow the change, and the search
+              // runs again when typing pauses (see view() below).
+              if (newState.doc.content.size > LAZY_SIZE && tr.steps.length <= 20) {
+                const matches = []
+                for (const m of value.matches) {
+                  const from = tr.mapping.map(m.from, 1)
+                  const to = tr.mapping.map(m.to, -1)
+                  if (to > from) matches.push({ ...m, from, to })
+                }
+                const current = Math.min(value.current, matches.length - 1)
+                return { ...value, matches, current, decorations: value.decorations.map(tr.mapping, tr.doc), stale: true }
+              }
               const matches = findMatches(newState.doc, value.re)
               const current = Math.min(value.current, matches.length - 1)
               return { ...value, matches, current, decorations: decorate(newState.doc, matches, current) }
@@ -95,6 +110,21 @@ export const SearchExtension = Extension.create({
           decorations(state) {
             return searchKey.getState(state).decorations
           },
+        },
+        view() {
+          let timer = null
+          return {
+            update(view) {
+              if (!searchKey.getState(view.state).stale) return
+              clearTimeout(timer)
+              timer = setTimeout(() => {
+                if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta(searchKey, { refresh: true }))
+              }, 400)
+            },
+            destroy() {
+              clearTimeout(timer)
+            },
+          }
         },
       }),
     ]
@@ -167,6 +197,9 @@ export function searchReplaceAll(editor, replacement) {
     if (text) tr.insertText(text, m.from, m.to)
     else tr.delete(m.from, m.to)
   }
+  // one search at the end; no automatic links for thousands of changes
+  tr.setMeta(searchKey, { refresh: true })
+  tr.setMeta('preventAutolink', true)
   editor.view.dispatch(tr)
   return { ...info(editor), replaced: n }
 }

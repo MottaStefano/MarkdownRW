@@ -68,17 +68,28 @@ function stripTrailingNewline(s) {
 
 function textNode(text, marks) {
   const node = { type: 'text', text }
-  if (marks.length) node.marks = marks.map(cloneMark)
+  if (marks.length) node.marks = uniqueMarks(marks)
   return node
 }
 
 function withMarks(node, marks) {
-  if (marks.length) node.marks = marks.map(cloneMark)
+  if (marks.length) node.marks = uniqueMarks(marks)
   return node
 }
 
 function cloneMark(m) {
   return m.attrs ? { type: m.type, attrs: { ...m.attrs } } : { type: m.type }
+}
+
+// Emphasis nested in the same emphasis (_a _b_ c_) is one mark in the editor:
+// a node cannot carry the same mark twice.
+function uniqueMarks(marks) {
+  const out = []
+  for (const m of marks) {
+    const dup = out.some((o) => o.type === m.type && (m.type !== 'htmlMark' || JSON.stringify(o.attrs) === JSON.stringify(m.attrs)))
+    if (!dup) out.push(cloneMark(m))
+  }
+  return out
 }
 
 function popMarkType(stack, type) {
@@ -115,7 +126,20 @@ function analyzeHtmlInline(children) {
       if (stack[k].name === name) {
         const open = stack[k]
         stack.length = k
-        const mark = markForTag(name, open.attrs, open.raw)
+        // nothing between the tags (<a name="x"></a>): a mark would have no
+        // text to live on, so the pair is kept as one piece of inline HTML
+        let empty = true
+        for (let j = open.index + 1; j < i; j++) {
+          if (!(children[j].type === 'text' && !children[j].content)) empty = false
+        }
+        if (empty) {
+          result.set(open.index, { atom: children[open.index].content + t.content })
+          result.set(i, { skip: true })
+          break
+        }
+        // the same formatting tag nested in itself (<sup>a<sup>b</sup></sup>) stays HTML
+        const nested = MARK_TAGS[name] && stack.some((o) => MARK_TAGS[o.name] === MARK_TAGS[name])
+        const mark = nested ? { type: 'htmlMark', attrs: { tag: name, open: open.raw } } : markForTag(name, open.attrs, open.raw)
         result.set(open.index, { open: true, mark })
         result.set(i, { open: false, mark })
         break
@@ -136,6 +160,19 @@ function markForTag(name, attrs, raw) {
 }
 
 // ---------------------------------------------------------------- inline
+
+// The description of an image is written as markdown: what counts is its text
+function plainText(children) {
+  let out = ''
+  for (const t of children || []) {
+    if (t.type === 'text' || t.type === 'code_inline' || t.type === 'emoji' || t.type === 'html_inline') out += t.content
+    else if (t.type === 'image') out += plainText(t.children)
+    else if (t.type === 'softbreak' || t.type === 'hardbreak') out += ' '
+    else if (t.type === 'math_inline') out += t.content
+    else if (t.type === 'footnote_ref') out += '[^' + t.meta.label + ']'
+  }
+  return out
+}
 
 export function convertInline(children) {
   const out = []
@@ -159,13 +196,13 @@ export function convertInline(children) {
         else out.push(withMarks({ type: 'htmlInline', attrs: { html: t.markup + t.markup } }, marks))
         break
       case 'em_open':
-        marks.push({ type: 'italic' })
+        marks.push(t.markup === '_' ? { type: 'italic', attrs: { markup: '_' } } : { type: 'italic' })
         break
       case 'em_close':
         popMarkType(marks, 'italic')
         break
       case 'strong_open':
-        marks.push({ type: 'bold' })
+        marks.push(t.markup === '__' ? { type: 'bold', attrs: { markup: '_' } } : { type: 'bold' })
         break
       case 'strong_close':
         popMarkType(marks, 'bold')
@@ -194,7 +231,7 @@ export function convertInline(children) {
           withMarks(
             {
               type: 'image',
-              attrs: { src: t.attrGet('src') || '', alt: t.content || '', title: t.attrGet('title') || null },
+              attrs: { src: t.attrGet('src') || '', alt: plainText(t.children), title: t.attrGet('title') || null },
             },
             marks,
           ),
@@ -202,7 +239,11 @@ export function convertInline(children) {
         break
       case 'html_inline': {
         const pair = htmlPairs.get(k)
-        if (pair) {
+        if (pair && pair.skip) {
+          // closing tag of an empty pair: already part of the atom
+        } else if (pair && pair.atom != null) {
+          out.push(withMarks({ type: 'htmlInline', attrs: { html: pair.atom } }, marks))
+        } else if (pair) {
           if (pair.open) marks.push(pair.mark)
           else removeMarkObject(marks, pair.mark)
         } else if (BR_RE.test(t.content.trim())) {
@@ -249,10 +290,10 @@ function codeBlock(text, language, fence, info) {
   return node
 }
 
-function makeBlockquote(content) {
+function makeBlockquote(content, mayBeAlert = true) {
   const attrs = { alert: null }
   const first = content[0]
-  if (first && first.type === 'paragraph' && first.content && first.content.length) {
+  if (mayBeAlert && first && first.type === 'paragraph' && first.content && first.content.length) {
     const t0 = first.content[0]
     const t1 = first.content[1]
     if (
@@ -270,9 +311,10 @@ function makeBlockquote(content) {
   return { type: 'blockquote', attrs, content }
 }
 
+// "[x] " at the start of an item ("\[x\]" with escaped brackets is text)
 function taskMatch(inlineTok) {
   const c = inlineTok.children
-  return !!(c && c.length && c[0].type === 'text' && TASK_RE.test(c[0].content))
+  return !!(c && c.length && c[0].type === 'text' && TASK_RE.test(c[0].content) && TASK_RE.test(inlineTok.content))
 }
 
 function stripTask(inlineTok) {
@@ -320,7 +362,8 @@ function parseList(st) {
     st.i++
     const children = parseBlocks(st, 'list_item_close')
     if (!children.length) children.push({ type: 'paragraph' })
-    if (children[0].type !== 'paragraph') throw new Unsupported('list item starting with ' + children[0].type)
+    // "- - x", "- # T": an item always starts with a paragraph in the editor, here an empty one
+    if (children[0].type !== 'paragraph') children.unshift({ type: 'paragraph' })
     content.push(isTask ? { type: 'taskItem', attrs: { checked }, content: children } : { type: 'listItem', content: children })
   }
   st.i++
@@ -392,7 +435,10 @@ function parseBlock(st) {
     }
     case 'blockquote_open': {
       st.i++
-      return makeBlockquote(parseBlocks(st, 'blockquote_close'))
+      // "[!NOTE]" with escaped brackets is text, not an alert
+      const inl = st.tokens[st.i + 1]
+      const mayBeAlert = !!(st.tokens[st.i] && st.tokens[st.i].type === 'paragraph_open' && inl && inl.type === 'inline' && inl.content.startsWith('[!'))
+      return makeBlockquote(parseBlocks(st, 'blockquote_close'), mayBeAlert)
     }
     case 'bullet_list_open':
     case 'ordered_list_open':
@@ -506,39 +552,57 @@ function mergeHtmlWrappers(spans, sourceOf) {
   return out
 }
 
-// ---------------------------------------------------------------- public API
+// ---------------------------------------------------------------- nested link definitions
 
-function tokenize(text) {
-  const md = editorMarkdownIt()
-  const fm = matchFrontMatter(text)
-  const tokSrc = fm ? fm.replace(/[^\n]/g, '') + text.slice(fm.length) : text
-  const env = { footnoteLabels: collectFootnoteLabels(text) }
-  return { tokens: md.parse(tokSrc, env), fm }
+// A link definition ("[ref]: url") written inside a list item or a quote gives
+// no block of its own: it would disappear when that list is edited and written
+// again, breaking the links that use it. The list or quote that holds one is
+// kept as a protected block.
+const NESTED_DEFINITION = /^(?:[ \t]*>)*[ \t]*\[(?!\^)[^\]\n]+\]:[ \t]*\S/m
+
+function protectNestedDefinitions(spans, sourceOf, env) {
+  const total = env && env.references ? Object.keys(env.references).length : 0
+  if (!total) return
+  let topLevel = 0
+  for (const sp of spans) {
+    if (sp.raw === 'refdef') topLevel += (sourceOf(sp).match(/^ {0,3}\[[^\]\n]+\]:/gm) || []).length
+  }
+  if (topLevel >= total) return
+  for (const sp of spans) {
+    if (sp.raw || !sp.tokens) continue
+    const type = sp.tokens[0].type
+    if (type !== 'bullet_list_open' && type !== 'ordered_list_open' && type !== 'blockquote_open') continue
+    if (!NESTED_DEFINITION.test(sourceOf(sp))) continue
+    sp.raw = 'unknown'
+    sp.reason = 'link definition inside a list or quote'
+    sp.tokens = null
+  }
 }
 
-/** Converts a markdown fragment (e.g. pasted text) to a list of block JSON nodes. */
-export function markdownToBlocksJSON(text) {
-  const { tokens } = tokenize(text)
-  const out = []
-  for (const g of groupTopLevel(tokens)) {
-    try {
-      out.push(...parseBlocks({ tokens: g.tokens, i: 0 }, null))
-    } catch (err) {
-      if (!(err instanceof Unsupported)) throw err
-      const lines = text.split('\n')
-      out.push(rawNode(g.map ? lines.slice(g.map[0], g.map[1]).join('\n') : '', 'unknown'))
-    }
-  }
-  return out
+// ---------------------------------------------------------------- public API
+
+function tokenize(text, opts = {}) {
+  const md = editorMarkdownIt()
+  // a front matter exists only at the top of a file, not in pasted text
+  const fm = opts.fragment ? null : matchFrontMatter(text)
+  const tokSrc = fm ? fm.replace(/[^\n]/g, '') + text.slice(fm.length) : text
+  const footnoteLabels = collectFootnoteLabels(text)
+  // labels defined elsewhere in the document, when only a fragment is parsed
+  if (opts.footnoteLabels) for (const l of opts.footnoteLabels) footnoteLabels.add(l)
+  const env = { footnoteLabels }
+  return { tokens: md.parse(tokSrc, env), fm, env }
 }
 
 /**
  * Parses markdown into a ProseMirror document for the given schema.
  * Returns { doc, meta } where meta holds what the serializer needs to keep
  * untouched blocks byte-identical.
+ * opts.fragment: the text is a piece of a document (pasted text), not a file;
+ * opts.nested: …that goes inside a list item or a quote;
+ * opts.footnoteLabels: labels of notes defined elsewhere in the document.
  */
-export function markdownToDoc(text, schema) {
-  const { tokens, fm } = tokenize(text)
+export function markdownToDoc(text, schema, opts = {}) {
+  const { tokens, fm, env } = tokenize(text, opts)
 
   const lineStarts = [0]
   for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10) lineStarts.push(i + 1)
@@ -558,7 +622,14 @@ export function markdownToDoc(text, schema) {
     let b = to
     while (a < b && isBlank(a)) a++
     while (b > a && isBlank(b - 1)) b--
-    if (a < b) spans.push({ start: a, end: b, raw: 'refdef' })
+    // one block for every group of lines (groups are separated by empty lines)
+    while (a < b) {
+      let e = a
+      while (e < b && !isBlank(e)) e++
+      spans.push({ start: a, end: e, raw: 'refdef' })
+      a = e
+      while (a < b && isBlank(a)) a++
+    }
   }
 
   let mappable = true
@@ -598,15 +669,20 @@ export function markdownToDoc(text, schema) {
   }
   addGap(cursor, nLines)
 
-  const allSpans = mergeHtmlWrappers(spans, (sp) => text.slice(lineStarts[sp.start], lineEndOffset(sp.end - 1)))
+  const sourceOf = (sp) => text.slice(lineStarts[sp.start], lineEndOffset(sp.end - 1))
+  protectNestedDefinitions(spans, sourceOf, env)
+  // (inside a list or a quote the blocks of an HTML region are not joined)
+  const allSpans = opts.nested ? spans : mergeHtmlWrappers(spans, sourceOf)
 
   const nodes = []
   const segments = []
+  const fallbacks = [] // blocks the visual editor cannot edit (diagnostics)
   for (const sp of allSpans) {
     const source = text.slice(lineStarts[sp.start], lineEndOffset(sp.end - 1))
     let json
     if (sp.raw) {
       json = rawNode(source, sp.raw)
+      if (sp.reason) fallbacks.push({ index: nodes.length, reason: sp.reason, source })
     } else {
       try {
         const st = { tokens: sp.tokens, i: 0 }
@@ -615,10 +691,13 @@ export function markdownToDoc(text, schema) {
         json = out[0]
       } catch (err) {
         if (!(err instanceof Unsupported)) console.warn('[markdown] parse fallback:', err)
+        fallbacks.push({ index: nodes.length, reason: err instanceof Unsupported ? err.message : 'error: ' + err, source })
         json = rawNode(source, 'unknown')
       }
     }
-    nodes.push(makeNode(json, source))
+    const node = makeNode(json, source)
+    if (json.type !== 'mdRaw' && node.type.name === 'mdRaw') fallbacks.push({ index: nodes.length, reason: 'schema: ' + json.type, source })
+    nodes.push(node)
     segments.push({ source, start: sp.start, end: sp.end })
   }
 
@@ -638,6 +717,7 @@ export function markdownToDoc(text, schema) {
       leading,
       trailing: segments.length ? trailing : '\n',
       nodes: segments.length ? nodes : [],
+      fallbacks,
     },
   }
 }
