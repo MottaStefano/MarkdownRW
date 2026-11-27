@@ -52,4 +52,6 @@ contextBridge.exposeInMainWorld('mdrw', {
   // used only by the automated tests (ignored by the main process otherwise)
   e2eInput: (events) => ipcRenderer.invoke('e2e:input', events),
   e2eInfo: () => ipcRenderer.invoke('e2e:info'),
+  e2eCapture: (file) => ipcRenderer.invoke('e2e:capture', file),
+  e2ePdf: (job, file) => ipcRenderer.invoke('e2e:pdf', job, file),
 })

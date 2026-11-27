@@ -2,6 +2,7 @@
 import { WysiwygEditor } from '../editor/wysiwyg.js'
 import { SourceEditor } from '../editor/source.js'
 import { PreviewPane } from '../editor/preview.js'
+import { PageView } from '../editor/pages.js'
 import { Toolbar } from '../ui/toolbar.js'
 import { FindBar } from '../ui/findbar.js'
 import { Outline } from '../ui/outline.js'
@@ -31,10 +32,12 @@ const DEFAULT_SETTINGS = {
   openReadOnly: false,
   imageFolder: 'images',
   showOutline: false,
+  showPages: false,
   pdf: { ...DEFAULT_PDF_OPTIONS },
 }
 
 const HEAVY_BLOCK = 6000 // pieces of one paragraph (see WysiwygEditor.heaviestBlock)
+const PAGED_LIMIT = 2000 // top-level blocks: beyond, the page view would slow down typing
 const MD_EXT = /\.(md|markdown|mdown|mkd|mkdn|mdwn|mdtxt|mdtext|txt)$/i
 const MODE_LABELS = { wysiwyg: 'Impaginato', source: 'Sorgente', split: 'Affiancato' }
 
@@ -101,6 +104,8 @@ export class App {
     this.outline = new Outline(this.els.outline, { onPick: (item) => this.revealHeading(item) })
     this.buildStatusBar()
     this.buildLinkBubble()
+    this.pages = new PageView({ pane: this.els.paneW, editor: this.wysiwyg.editor, onChange: () => this.updatePageInfo() })
+    this.els.paneW.addEventListener('scroll', () => this.pages.enabled && this.schedulePageInfo(), { passive: true })
     this.applyAppearance()
     this.bindGlobalEvents()
 
@@ -159,6 +164,7 @@ export class App {
     this.source.setText(n.text)
     this.preview.invalidate()
     if (this.mode === 'split') this.preview.update(n.text, true)
+    this.applyPageView()
     this.afterChange()
     this.refreshOutline(true)
     this.updateWelcome()
@@ -218,6 +224,7 @@ export class App {
     const heavy = !keepView && wanted !== 'source' && this.wysiwyg.heaviestBlock() > HEAVY_BLOCK
     if (heavy) wanted = 'source'
     this.applyMode(wanted)
+    this.warnPagesTooLong()
     this.setReadOnly(keepView ? this.readOnly : !!payload.binary || (isDesktop && !!this.settings.openReadOnly && !!this.doc.path))
     this.dirty = false
     platform.setDirty(false)
@@ -388,6 +395,7 @@ export class App {
 
   onChange() {
     if (this.mode === 'split') this.preview.update(this.source.getText())
+    if (this.mode === 'wysiwyg') this.pages.docChanged()
     if (!this.els.welcome.hidden) this.updateWelcome()
     this.hideBanner('external')
     // The first change after a save marks the document as modified at once:
@@ -418,6 +426,7 @@ export class App {
     if (md.length > 1500000) this.statsTimer = setTimeout(() => this.updateStats(), 1500)
     else this.updateStats(md)
     if (this.outlineVisible) this.refreshOutline()
+    if (this.pages.enabled && this.settings.pdf.headerTitle) this.pages.setTitle(this.docTitle())
   }
 
   updateStats(md = this.getMarkdown()) {
@@ -499,6 +508,8 @@ export class App {
     this.els.paneP.hidden = mode !== 'split'
     if (mode === 'split') this.preview.update(this.source.getText(), true)
     this.st.mode.textContent = MODE_LABELS[mode]
+    // (the document of the visual editor may be a new one: its tables are fitted again)
+    this.applyPageView()
     this.refreshOutline(true)
     this.scheduleUi()
     if (this.els.welcome) this.updateWelcome()
@@ -836,6 +847,7 @@ export class App {
     const options = await pdfDialog(this.settings.pdf)
     if (!options) return this.editor().focus()
     this.updateSettings({ pdf: options }, { silent: true })
+    this.applyPageView()
     const job = this.printJob(options)
     if (!isDesktop) return this.printInBrowser(job)
     this.setBusy('Creazione del PDF…')
@@ -853,6 +865,7 @@ export class App {
     const options = await pdfDialog(this.settings.pdf, { title: 'Stampa', confirmLabel: 'Stampa…' })
     if (!options) return
     this.updateSettings({ pdf: options }, { silent: true })
+    this.applyPageView()
     this.setBusy('Preparazione della stampa…')
     try {
       const res = await platform.printDoc(this.printJob(options))
@@ -961,6 +974,12 @@ ${box.innerHTML}
     document.documentElement.dataset.pageWidth = s.pageWidth
     document.documentElement.style.setProperty('--zoom', String((s.zoom || 100) / 100))
     platform.setNativeTheme(s.theme)
+    if (this.st) {
+      this.st.theme.innerHTML = icon(dark ? 'sun' : 'moon', 14)
+      this.st.theme.title = `Passa al tema ${dark ? 'chiaro' : 'scuro'} (Ctrl+Maiusc+D)`
+      this.st.theme.setAttribute('aria-label', this.st.theme.title)
+    }
+    this.applyPageView()
     if (this.wysiwyg) this.wysiwyg.editor.view.dom.setAttribute('spellcheck', s.spellcheck ? 'true' : 'false')
     if (this.source) {
       this.source.view.contentDOM.setAttribute('spellcheck', s.spellcheck ? 'true' : 'false')
@@ -982,7 +1001,73 @@ ${box.innerHTML}
     if (i < 0) i = steps.length - 1
     const next = delta === 0 ? 100 : steps[Math.max(0, Math.min(steps.length - 1, i + (delta > 0 ? 1 : -1)))]
     this.updateSettings({ zoom: next })
-    this.toast(`Testo al ${next}%`, 1200)
+    this.toast(this.pages.enabled && this.mode === 'wysiwyg' ? `Pagina al ${next}%` : `Testo al ${next}%`, 1200)
+  }
+
+  toggleTheme() {
+    const dark = document.documentElement.dataset.theme === 'dark'
+    return this.updateSettings({ theme: dark ? 'light' : 'dark' })
+  }
+
+  // ================================================================ page view
+
+  // The sheets are those of the PDF options. A very long document stays in the
+  // continuous view: dividing it into pages at every key press would be slow.
+  applyPageView() {
+    if (!this.pages) return
+    const wanted = !!this.settings.showPages
+    this.pagesTooLong = wanted && this.wysiwyg.editor.state.doc.childCount > PAGED_LIMIT
+    const on = wanted && !this.pagesTooLong
+    this.pages.configure(on ? this.settings.pdf : null, {
+      zoom: (this.settings.zoom || 100) / 100,
+      title: on && this.settings.pdf.headerTitle ? this.docTitle() : '',
+    })
+    this.toolbar.setPagesActive(wanted)
+    this.updatePageInfo()
+  }
+
+  warnPagesTooLong() {
+    if (this.pagesTooLong && this.mode === 'wysiwyg') this.toast('Documento molto lungo: la vista a pagine non è disponibile, resta la vista continua.', 5000)
+  }
+
+  async togglePages() {
+    const on = !this.settings.showPages
+    if (on && this.mode !== 'wysiwyg') this.setMode('wysiwyg')
+    const top = this.wysiwyg.getTopBlockIndex()
+    await this.updateSettings({ showPages: on })
+    requestAnimationFrame(() => this.wysiwyg.scrollToBlockIndex(top))
+    if (on) this.warnPagesTooLong()
+  }
+
+  async pageSetup() {
+    const options = await pdfDialog(this.settings.pdf, { title: 'Imposta pagina', confirmLabel: 'Applica' })
+    if (!options) return this.editor().focus()
+    const top = this.wysiwyg.getTopBlockIndex()
+    await this.updateSettings({ pdf: options })
+    if (this.mode === 'wysiwyg') requestAnimationFrame(() => this.wysiwyg.scrollToBlockIndex(top))
+    this.editor().focus()
+  }
+
+  schedulePageInfo() {
+    if (this.pageInfoFrame) return
+    this.pageInfoFrame = requestAnimationFrame(() => {
+      this.pageInfoFrame = 0
+      this.updatePageInfo()
+    })
+  }
+
+  updatePageInfo() {
+    if (!this.st || !this.pages) return
+    const wanted = !!this.settings.showPages
+    const shown = this.pages.enabled && this.mode === 'wysiwyg'
+    const b = this.st.pages
+    b.classList.toggle('is-active', wanted)
+    b.setAttribute('aria-pressed', wanted ? 'true' : 'false')
+    const label = shown ? `Pagina ${this.pages.pageInView()} di ${this.pages.count}` : 'Pagine'
+    if (b.lastChild.textContent !== label) b.lastChild.textContent = label
+    b.title = wanted ? 'Vista a pagine attiva: clic per tornare alla vista continua (Ctrl+Maiusc+P)' : 'Vista a pagine: mostra i fogli come nel PDF (Ctrl+Maiusc+P)'
+    this.st.paper.hidden = !shown
+    if (shown) this.st.paper.textContent = this.pages.geometry.label
   }
 
   setReadOnly(on) {
@@ -1027,8 +1112,14 @@ ${box.innerHTML}
       enc: h('span', { class: 'sb-item', title: 'Codifica del file' }),
       eol: h('button', { class: 'sb-item', type: 'button', title: 'Fine riga del file (clic per cambiare tra Windows CRLF e Unix LF)', onclick: () => this.toggleEol() }),
       lock: h('button', { class: 'sb-item sb-lock', type: 'button', onclick: () => this.toggleReadOnly() }),
+      pages: h('button', { class: 'sb-item sb-pages', type: 'button', onclick: () => this.command('togglePages'), html: icon('pages', 14) + '<span>Pagine</span>' }),
+      paper: h('button', { class: 'sb-item', type: 'button', hidden: true, title: 'Formato, margini e carattere della pagina (gli stessi del PDF): clic per cambiarli', onclick: () => this.command('pageSetup') }),
+      theme: h('button', { class: 'sb-item sb-theme', type: 'button', onclick: () => this.command('toggleTheme') }),
     }
-    s.append(this.st.file, h('span', { class: 'sb-spacer' }), this.st.busy, this.st.words, this.st.cursor, this.st.mode, this.st.enc, this.st.eol, this.st.lock)
+    s.append(
+      this.st.file, h('span', { class: 'sb-spacer' }), this.st.busy, this.st.words, this.st.cursor, this.st.pages, this.st.paper,
+      this.st.mode, this.st.enc, this.st.eol, this.st.lock, this.st.theme,
+    )
     this.st.lock.innerHTML = icon('unlock', 14) + '<span>Modifica</span>'
     this.updateEncodingInfo()
   }
@@ -1175,6 +1266,12 @@ ${box.innerHTML}
         return this.setZoom(0)
       case 'theme':
         return this.updateSettings({ theme: arg })
+      case 'toggleTheme':
+        return this.toggleTheme()
+      case 'togglePages':
+        return this.togglePages()
+      case 'pageSetup':
+        return this.pageSetup()
       case 'settings':
         return this.openSettings()
       case 'about':
@@ -1224,7 +1321,7 @@ ${box.innerHTML}
     })
     window.addEventListener('resize', () => (this.bubble.hidden = true))
     this.els.paneW.addEventListener('click', (e) => {
-      if (e.target === this.els.paneW || e.target.classList.contains('page')) this.wysiwyg.focus()
+      if (e.target === this.els.paneW || e.target.classList.contains('page') || e.target.classList.contains('page-holder')) this.wysiwyg.focus()
     })
   }
 
@@ -1262,6 +1359,8 @@ ${box.innerHTML}
       0: 'zoomReset',
     }
     if (e.shiftKey && key === 'e') map.e = 'exportPdf'
+    if (e.shiftKey && key === 'p') map.p = 'togglePages'
+    if (e.shiftKey && key === 'd') map.d = 'toggleTheme'
     if (e.shiftKey && key === 'm') map.m = 'math'
     const cmd = map[key]
     if (!cmd) return

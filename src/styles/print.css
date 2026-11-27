@@ -9,6 +9,10 @@ body.print-body { margin: 0; background: #fff; color: #1f2328; }
 }
 .print-body.font-serif .markdown-body { font-family: Cambria, "Cambria Math", Georgia, "Times New Roman", serif; }
 .print-body .markdown-body > :first-child { margin-top: 0 !important; }
+/* What is still wider than the page (after print/main.js has scaled tables and
+   formulas down) is cut at its edge. Left to go beyond it, even by one pixel, it
+   would make the browser print the whole document smaller to fit it in. */
+.print-body .markdown-body { overflow-x: clip; }
 .print-body .markdown-body h1,
 .print-body .markdown-body h2,
 .print-body .markdown-body h3,
@@ -32,8 +36,10 @@ body.print-body { margin: 0; background: #fff; color: #1f2328; }
    need less than half size also breaks its words) */
 .print-body .markdown-body table.wrap-anywhere th,
 .print-body .markdown-body table.wrap-anywhere td { overflow-wrap: anywhere; }
-.print-body .markdown-body img { max-width: 100%; }
-.print-body .markdown-body .mermaid-diagram svg { max-width: 100%; max-height: 70vh; width: auto; height: auto; }
+/* A picture taller than the page would be cut in two: it is made as tall as
+   the text area at most (--print-page-height: print/main.js), less one line. */
+.print-body .markdown-body img { max-width: 100%; max-height: calc(var(--print-page-height, 100vh) - 1.5em - 2px); object-fit: contain; }
+.print-body .markdown-body .mermaid-diagram svg { max-width: 100%; max-height: calc(var(--print-page-height, 100vh) * 0.7); width: auto; height: auto; }
 .print-body .markdown-body .mermaid-block { break-inside: avoid; }
 .print-body .markdown-body .katex-display { overflow: visible; }
 .print-body .markdown-body .anchor { display: none; }

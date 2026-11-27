@@ -120,6 +120,8 @@ export class Toolbar {
             '-',
             { label: 'Trova e sostituisci', icon: 'search', shortcut: 'Ctrl+F', onClick: () => app.command('find') },
             { label: 'Struttura del documento', icon: 'outline', shortcut: 'Ctrl+Maiusc+O', onClick: () => app.command('toggleOutline') },
+            { label: 'Vista a pagine', icon: 'pages', shortcut: 'Ctrl+Maiusc+P', checked: !!app.settings.showPages, onClick: () => app.command('togglePages') },
+            { label: 'Imposta pagina…', icon: 'pdf', onClick: () => app.command('pageSetup') },
             { label: 'Copia come testo formattato (Word, e-mail)', icon: 'copy', onClick: () => app.command('copyHtml') },
           ]),
         ),
@@ -129,6 +131,7 @@ export class Toolbar {
         'g-view',
         optional(btn('find', 'search', 'Trova e sostituisci', 'Ctrl+F', () => app.command('find'))),
         optional(btn('outline', 'outline', 'Struttura del documento', 'Ctrl+Maiusc+O', () => app.command('toggleOutline'))),
+        optional(btn('pages', 'pages', 'Vista a pagine: i fogli come nel PDF', 'Ctrl+Maiusc+P', () => app.command('togglePages'))),
       ),
     )
 
@@ -198,5 +201,11 @@ export class Toolbar {
 
   setOutlineActive(on) {
     this.buttons.get('outline').classList.toggle('is-active', on)
+  }
+
+  setPagesActive(on) {
+    const b = this.buttons.get('pages')
+    b.classList.toggle('is-active', on)
+    b.setAttribute('aria-pressed', on ? 'true' : 'false')
   }
 }

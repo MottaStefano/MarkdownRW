@@ -308,6 +308,8 @@ button.sb-item:hover { background: var(--hover); color: var(--fg); }
 .sb-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--success); }
 .sb-dot.is-dirty { background: var(--attention); }
 .sb-lock { font-weight: 500; }
+.sb-pages.is-active { color: var(--accent); font-weight: 500; }
+.sb-theme { padding: 0 8px; }
 body.is-readonly .sb-lock { color: var(--attention); }
 .spinner {
   width: 12px;

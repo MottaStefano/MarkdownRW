@@ -43,7 +43,7 @@ Gli editor visuali tendono a "riscrivere" tutto il file quando salvano (cambiano
 ## 5. Funzioni
 
 - **File**: nuovo, apri, salva, salva con nome, file recenti, apertura con doppio clic (associazione `.md`), trascina e rilascia, avviso se il file cambia sul disco, conferma alla chiusura con modifiche non salvate.
-- **Visualizzazione**: tema chiaro / scuro / di sistema, struttura del documento (indice dei titoli), zoom, modalità sola lettura, conteggio parole.
+- **Visualizzazione**: tema chiaro / scuro / di sistema (anche con un pulsante nella barra di stato), vista a pagine come in Word con le stesse interruzioni di pagina del PDF, struttura del documento (indice dei titoli), zoom, modalità sola lettura, conteggio parole.
 - **Modifica**: annulla / ripeti, trova e sostituisci (in tutte le viste), incolla immagini dagli appunti (salvate nella cartella `images/` accanto al file), link apribili con Ctrl+clic (anche verso altri file `.md`), correttore ortografico.
 - **Esportazione**: PDF (con opzioni), HTML autonomo, stampa.
 
@@ -71,11 +71,12 @@ tests/           test automatici di "andata e ritorno" Markdown → editor → M
 
 Tutte le fasi sono completate.
 
-- **Test automatici** (`npm test`, 70 test): fedeltà byte per byte, stabilità e significato su documenti di prova e sui 652 esempi ufficiali della specifica CommonMark; casi limite del serializzatore; codifiche dei file; percorsi di immagini e link (compreso il blocco dei percorsi di rete); i casi trovati dagli stress test.
+- **Test automatici** (`npm test`, 98 test): fedeltà byte per byte, stabilità e significato su documenti di prova e sui 652 esempi ufficiali della specifica CommonMark; casi limite del serializzatore; codifiche dei file; percorsi di immagini e link (compreso il blocco dei percorsi di rete); i casi trovati dagli stress test.
 - **Stress test** (`npm run test:stress`, versione 1.0.1): circa 1 600 file Markdown reali (100 000 blocchi) riletti e riscritti un blocco alla volta; oltre 300 000 operazioni casuali nell'editor visuale, ognuna seguita da "salva, rileggi, confronta"; nell'app desktop: tastiera reale, documenti fino a 25 MB, file con codifiche e contenuti anomali, venti finestre, chiusura forzata e ripristino, PDF di centinaia di pagine. I difetti trovati (una quarantina, quasi tutti casi in cui un blocco modificato veniva salvato con un significato diverso) sono corretti e coperti da test.
 - **Revisione indipendente del codice**: i problemi trovati (stato "modificato", file con codifica mista, doppie aperture, immagini con percorso assoluto, sicurezza dei link, casi del serializzatore, ripristino, impostazioni tra finestre) sono stati corretti e verificati.
 - **Test nell'app desktop**: apertura da riga di comando; modifica e salvataggio di file UTF-8 con BOM e CRLF e di file Windows-1252, con codifica e fine riga conservati e una sola riga cambiata; ricarica automatica dopo modifiche esterne; esportazione PDF in A4, A5 orizzontale e Letter con numeri di pagina e segnalibri.
-- **Installer**: `release\MarkdownRW-Setup-1.0.1.exe` (per utente, senza diritti di amministratore, con associazione dei file `.md`).
+- **Vista a pagine** (versione 1.1.0): il documento viene impaginato dallo stesso motore del browser che produce il PDF (colonna di altezza fissa che va a capo su più righe, `column-wrap`), con l'area del testo misurata su PDF reali (il browser arrotonda formato e margini ai punti tipografici). Verifica: per 64 documenti reali è stato esportato il PDF e confrontato l'inizio di ogni pagina con quello della vista; correzioni trovate così anche nel PDF (tabelle e formule troppo larghe non rimpiccioliscono più tutto il documento, immagini più alte della pagina non vengono tagliate). Prove con tastiera e mouse reali nella vista a pagine (2 100 operazioni casuali, nessun errore).
+- **Installer**: `release\MarkdownRW-Setup-1.1.0.exe` (per utente, senza diritti di amministratore, con associazione dei file `.md`).
 
 ## 9. Limiti noti
 

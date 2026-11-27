@@ -122,6 +122,18 @@ Premi il pulsante **PDF** (o `Ctrl+Maiusc+E`) e scegli:
 
 Per forzare un salto pagina usa **Altro ▾ → Interruzione di pagina**.
 
+## Vista a pagine
+
+Per vedere il documento **come sarà stampato**, premi **Pagine** nella barra di stato in basso (oppure `Ctrl+Maiusc+P`, o **Visualizza → Vista a pagine**): il testo compare su fogli separati, con i margini, il numero di pagina e gli stessi punti in cui ogni pagina finisce nel PDF. Si continua a scrivere normalmente; la barra di stato indica la pagina in cui ti trovi.
+
+Formato, orientamento, margini e carattere sono quelli dell'esportazione PDF: si cambiano con un clic sul formato in basso (ad esempio **A4**) oppure con **File → Imposta pagina…**. Le note a piè di pagina compaiono in fondo al documento, come nel PDF; commenti, definizioni di link e interruzioni di pagina, che sulla carta non ci sono, sono indicati da un piccolo segno nel margine sinistro.
+
+`Ctrl+più` e `Ctrl+meno` ingrandiscono o rimpiccioliscono il foglio senza cambiare dove finiscono le righe e le pagine.
+
+## Tema chiaro o scuro
+
+Il pulsante con il sole o la luna in fondo a destra (oppure `Ctrl+Maiusc+D`) passa dal tema chiaro a quello scuro e viceversa; **Visualizza → Tema** permette anche di seguire il tema di Windows. Il PDF è sempre su fondo bianco.
+
 ## Fedeltà al file originale
 
 Quando salvi, le parti del documento che non hai toccato vengono riscritte **identiche** all'originale: Markdown RW rigenera solo i blocchi modificati, e li rilegge per controllare che dicano quello che vedi. Codifica, fine riga (CRLF/LF) e righe vuote vengono conservati.
@@ -134,6 +146,8 @@ Quando salvi, le parti del documento che non hai toccato vengono riscritte **ide
 | Salva con nome | `Ctrl+Maiusc+S` |
 | Trova / Sostituisci | `Ctrl+F` / `Ctrl+H` |
 | Struttura del documento | `Ctrl+Maiusc+O` |
+| Vista a pagine | `Ctrl+Maiusc+P` |
+| Tema chiaro / scuro | `Ctrl+Maiusc+D` |
 | Esporta PDF / Stampa | `Ctrl+Maiusc+E` / `Ctrl+P` |
 | Ingrandisci / riduci testo | `Ctrl+più` / `Ctrl+meno` |
 | Formula | `Ctrl+Maiusc+M` |

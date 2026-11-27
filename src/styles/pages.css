@@ -1,0 +1,198 @@
+/* Page view of the visual editor: the document on sheets, as it will be printed.
+   The sizes (--sheet-*) are set by editor/pages.js from the options of the PDF. */
+
+:root[data-theme="light"] { --bg-desk: #dfe3e8; --sheet-shadow: 0 0 0 1px rgba(31, 35, 40, 0.1), 0 2px 10px rgba(31, 35, 40, 0.14); }
+:root[data-theme="dark"] { --bg-desk: #010409; --sheet-shadow: 0 0 0 1px #30363d, 0 2px 10px rgba(1, 4, 9, 0.7); }
+
+.page-holder { display: contents; }
+.page-sheets { display: none; }
+
+/* ---------------------------------------------------------------- the sheets */
+/* (the space of the scrollbar is always kept: the sheet is fitted to the width
+   of the pane and must not change size when the bar appears) */
+.pane-wysiwyg.is-paged { background: var(--bg-desk); padding: 18px 18px 30px; scrollbar-gutter: stable; }
+.is-paged .page-holder { display: block; position: relative; margin: 0 auto; width: var(--holder-w); height: var(--holder-h); }
+/* laid out at real size, as on a screen at 100% (--sheet-zoom undoes the scaling
+   of the display), and then enlarged as a whole: neither the zoom nor the screen
+   change where the lines and the pages end */
+.is-paged .page {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--sheet-w);
+  max-width: none;
+  min-height: 0;
+  margin: 0;
+  padding: var(--sheet-top) var(--sheet-right) var(--sheet-bottom) var(--sheet-left);
+  zoom: var(--sheet-zoom, 1);
+  transform: scale(var(--sheet-scale, 1));
+  transform-origin: 0 0;
+}
+.is-paged .page-sheets { display: block; position: absolute; inset: 0; pointer-events: none; }
+.is-paged #wysiwyg { position: relative; }
+.sheet { position: absolute; left: 0; width: 100%; height: var(--sheet-h); background: var(--bg-editor); box-shadow: var(--sheet-shadow); }
+.sheet-head, .sheet-foot {
+  position: absolute;
+  left: var(--sheet-left);
+  right: var(--sheet-right);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: 8pt/1.2 "Segoe UI", Arial, sans-serif;
+  color: var(--fg-faint);
+}
+.sheet-head { top: 0.4cm; text-align: right; }
+.sheet-foot { bottom: 0.4cm; text-align: center; }
+.is-paged .welcome { position: absolute; left: var(--sheet-left); right: var(--sheet-right); top: calc(var(--sheet-top) + 72px); margin: 0; }
+
+/* ---------------------------------------------------------------- the text, divided into pages */
+/* One column as tall as the text area of the sheet; when it is full the text
+   goes on in a new row, after the bottom margin, the gap and the top margin. */
+.is-paged .md-editor {
+  min-height: 0;
+  columns: 1;
+  column-fill: auto;
+  column-wrap: wrap;
+  column-height: var(--sheet-content-h);
+  row-gap: var(--sheet-row-gap);
+  font-size: var(--sheet-font-size, 11pt);
+  /* lines end where they end on paper: a space at the end of a line does not
+     take room (the editor normally makes it wrap), ligatures as in the print */
+  white-space: pre-wrap;
+  font-variant-ligatures: normal;
+  font-feature-settings: normal;
+}
+.is-paged.font-serif .md-editor { font-family: Cambria, "Cambria Math", Georgia, "Times New Roman", serif; }
+.md-measure { position: absolute; left: 0; top: 0; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; columns: auto !important; }
+
+/* the rules of styles/print.css, on the elements of the editor */
+.is-paged .md-editor h1,
+.is-paged .md-editor h2,
+.is-paged .md-editor h3,
+.is-paged .md-editor h4,
+.is-paged .md-editor h5,
+.is-paged .md-editor h6 { break-after: avoid; }
+.is-paged .md-editor pre,
+.is-paged .md-editor blockquote,
+.is-paged .md-editor .markdown-alert,
+.is-paged .md-editor .md-math-block,
+.is-paged .md-editor .md-codeblock-preview,
+.is-paged .md-editor .katex-display,
+.is-paged .md-editor img,
+.is-paged .md-editor tr { break-inside: avoid; }
+.is-paged .md-editor pre { white-space: pre-wrap; word-wrap: break-word; overflow: visible; }
+.is-paged .md-editor pre code { white-space: pre-wrap !important; overflow-wrap: anywhere !important; word-break: break-word !important; }
+.is-paged .md-editor .tableWrapper { overflow: visible; }
+.is-paged .md-editor table { display: table; width: auto; max-width: 100%; overflow: visible; }
+.is-paged .md-editor .wrap-anywhere th,
+.is-paged .md-editor .wrap-anywhere td { overflow-wrap: anywhere; }
+.is-paged .md-editor img { max-width: 100%; max-height: calc(var(--sheet-content-h) - 1.5em - 2px); object-fit: contain; }
+.is-paged .md-editor .katex-display { overflow: visible; }
+.is-paged .md-editor .md-math-block { padding: 0; overflow: visible; }
+
+/* ---------------------------------------------------------------- what the editor shows and the paper does not */
+/* A protected block takes the room of its content only. */
+.is-paged .md-raw:not(.is-editing) { margin: 0; padding: 0; border: 0; }
+.is-paged .md-raw:not(.is-editing):hover { outline: 1px dashed var(--border); outline-offset: 3px; }
+.is-paged .md-raw:not(.is-editing).ProseMirror-selectednode { outline: 1px solid var(--accent); outline-offset: 3px; }
+
+/* Comments, link definitions, the texts of the footnotes, page breaks and
+   (unless it is printed) the front matter are not on the paper where they are
+   written: a small mark in the left margin, no room in the text. */
+.is-paged .md-raw:is(.is-meta, .is-front:not(.prints-frontmatter *)):not(.is-editing) {
+  height: 0;
+  overflow: visible;
+  outline: none;
+  & > .md-raw-body {
+    position: absolute;
+    right: calc(100% + 8px);
+    top: -9px;
+    height: 18px;
+    margin: 0;
+    padding: 0 6px;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: var(--bg-elevated);
+    color: var(--fg-muted);
+    font: 500 0/16px var(--font-ui, sans-serif);
+    white-space: nowrap;
+    cursor: default;
+    user-select: none;
+  }
+  & > .md-raw-body > * { display: none; }
+  & > .md-raw-body::before { font-size: 10px; font-style: normal; }
+  & > .md-raw-body::after { content: none; }
+  &[data-kind="comment"] > .md-raw-body::before { content: "<!--"; }
+  &[data-kind="refdef"] > .md-raw-body::before { content: "[…]:"; }
+  &[data-kind="footnote"] > .md-raw-body::before { content: "[^…]"; }
+  &[data-kind="pagebreak"] > .md-raw-body::before { content: "↵ pag."; }
+  &[data-kind="frontmatter"] > .md-raw-body::before { content: "YAML"; }
+  &.ProseMirror-selectednode > .md-raw-body { border-color: var(--accent); color: var(--accent); }
+  & > .md-raw-badge { top: -11px; right: auto; left: 0; z-index: 3; }
+  /* marks that come one after the other: one under the other */
+  & + & > .md-raw-body { top: 11px; }
+  & + & + & > .md-raw-body { top: 31px; }
+}
+.is-paged .md-raw[data-kind="pagebreak"] { break-after: column; }
+/* the first block of the document has no space above it, also when marks come first */
+.is-paged .md-editor > .md-raw:is(.is-meta, .is-front:not(.prints-frontmatter *)):first-child {
+  & + *,
+  & + .md-raw:is(.is-meta, .is-front) + *,
+  & + .md-raw:is(.is-meta, .is-front) + .md-raw:is(.is-meta, .is-front) + * { margin-top: 0 !important; }
+}
+
+/* ---------------------------------------------------------------- the same sizes as on paper */
+/* Task lists as the print draws them: the box hangs in the left padding. */
+.is-paged .md-editor ul[data-type="taskList"] { padding-left: 2em; }
+.is-paged .md-editor ul[data-type="taskList"] > li { display: block; position: relative; }
+.is-paged .md-editor ul[data-type="taskList"] > li + li { margin-top: 4px; }
+.is-paged .md-editor ul[data-type="taskList"] > li > label { position: absolute; left: -1.4em; top: 0; height: 1.5em; margin: 0; display: flex; align-items: center; }
+.is-paged .md-editor ul[data-type="taskList"][data-tight="false"] > li > div > p { margin-top: 16px; margin-bottom: 16px; }
+
+/* A diagram is printed without its code: the code is shown while the cursor is
+   in it (a click on the diagram puts it there). */
+.is-paged .md-codeblock:has(> .md-codeblock-preview:not([hidden])):not(.has-cursor) > pre,
+.is-paged .md-codeblock:has(> .md-codeblock-preview:not([hidden])):not(.has-cursor) > .md-codeblock-header { display: none; }
+.is-paged .md-codeblock:has(> .md-codeblock-preview:not([hidden])):not(.has-cursor) > .md-codeblock-preview { margin: 0; padding: 0; border: 0; cursor: pointer; }
+.is-paged .md-codeblock-preview svg { max-height: calc(var(--sheet-content-h) * 0.7); width: auto; }
+
+/* Collapsed sections are printed open. */
+.is-paged .md-editor details::details-content { display: block; content-visibility: visible; }
+
+/* Inline HTML is not text on paper: the tags are not shown, <br> breaks the
+   line. At the end of a paragraph the editor adds, after a tag, what lets the
+   cursor go there: it would be one more (empty) line. */
+.is-paged .md-html-inline { display: none; }
+.is-paged .md-html-inline[data-tag="br"] { display: inline; font-size: 0; padding: 0; border: 0; margin: 0; background: none; }
+.is-paged .md-html-inline[data-tag="br"]::after { content: "\A"; white-space: pre; }
+.is-paged img.ProseMirror-separator:has(+ .md-html-inline),
+.is-paged .md-html-inline + img.ProseMirror-separator,
+.is-paged .md-html-inline + img.ProseMirror-separator + br.ProseMirror-trailingBreak { display: none !important; }
+
+/* The header of a table is printed again at the top of every page the table goes on. */
+.is-paged .md-editor table > tbody { display: contents; }
+.is-paged .md-editor table > tbody > tr:first-child { display: table-header-group; break-inside: avoid; }
+
+/* Footnotes: at the end of the document, as on paper (editor/pages.js). */
+.is-paged .md-footnotes { cursor: default; }
+.is-paged .md-footnotes .footnotes { font-size: 0.9em; }
+
+/* The empty paragraph the editor keeps at the end of the document (after a
+   table, a block of code…) is not on paper: no room for it until the cursor is there. */
+.is-paged .md-editor > p:last-child:not(.has-cursor):has(> br.ProseMirror-trailingBreak:only-child),
+.is-paged .md-editor > p:not(.has-cursor):has(> br.ProseMirror-trailingBreak:only-child):has(+ .md-footnotes:last-child) { height: 0; margin: 0 !important; overflow: hidden; }
+
+/* What is still wider than the text area is cut at its right edge, as on paper
+   (styles/print.css); the marks in the left margin stay visible. */
+.is-paged .md-editor { clip-path: inset(-40px 0 -40px -400px); }
+
+/* Two spaces in a row are one on paper (editor/pages.js marks the others). */
+.is-paged .md-space-extra { font-size: 0; }
+
+/* The page view measures every block: none is skipped by the layout (see
+   content.css, .is-large), or the pages would end in the wrong places. */
+.is-paged .md-editor.is-large > * { content-visibility: visible; contain-intrinsic-size: none; }
+
+/* A line break at the end of a paragraph (or of a cell) does not start a new
+   line on paper; the editor shows one so that the cursor can go there. */
+.is-paged .md-editor :not(.has-cursor) > br:not(.ProseMirror-trailingBreak) + br.ProseMirror-trailingBreak { display: none; }

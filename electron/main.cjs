@@ -906,10 +906,21 @@ function registerIpc() {
   })
 
   ipcMain.handle('settings:get', () => ({ ...settings }))
-  ipcMain.handle('settings:set', (_e, s) => {
+  ipcMain.handle('settings:set', (e, s) => {
     if (!s || typeof s !== 'object') return settings
+    const theme = settings.theme || 'system'
     for (const [k, v] of Object.entries(s)) if (!MAIN_KEYS.includes(k)) settings[k] = v
     saveSettings()
+    // the theme changed from a window (the button in its status bar): the menu
+    // and the other windows follow
+    const now = settings.theme || 'system'
+    if (now !== theme && ['system', 'light', 'dark'].includes(now)) {
+      nativeTheme.themeSource = now
+      for (const st of docs.values()) {
+        if (st.win && !st.win.isDestroyed() && st.win.webContents !== e.sender) st.win.webContents.send('menu', 'theme', now)
+      }
+      buildMenu()
+    }
     try {
       session.defaultSession.setSpellCheckerEnabled(settings.spellcheck !== false)
     } catch {
@@ -973,6 +984,20 @@ function registerIpc() {
       windows: BrowserWindow.getAllWindows().map((w) => w.getTitle()),
       memoryMB: Math.round(app.getAppMetrics().reduce((sum, m) => sum + m.memory.workingSetSize, 0) / 1024),
     }
+  })
+
+  // Automated tests only (MDRW_E2E): a picture of the window, and the PDF of a
+  // print job, written where the test asks (no dialog).
+  ipcMain.handle('e2e:capture', async (e, file) => {
+    if (!process.env.MDRW_E2E || typeof file !== 'string') return false
+    const img = await e.sender.capturePage()
+    fs.writeFileSync(file, img.toPNG())
+    return true
+  })
+  ipcMain.handle('e2e:pdf', async (_e, job, file) => {
+    if (!process.env.MDRW_E2E || typeof file !== 'string') return false
+    fs.writeFileSync(file, await renderPdf(job))
+    return true
   })
 
   // Automated tests only (MDRW_E2E): real keyboard/mouse input events.
@@ -1053,6 +1078,7 @@ function buildMenu() {
         cmd('Esporta in PDF…', 'exportPdf', 'CmdOrCtrl+Shift+E'),
         cmd('Esporta in HTML…', 'exportHtml'),
         cmd('Copia come testo formattato (per Word / e-mail)', 'copyHtml'),
+        cmd('Imposta pagina…', 'pageSetup'),
         cmd('Stampa…', 'print', 'CmdOrCtrl+P'),
         sep,
         {
@@ -1144,6 +1170,9 @@ function buildMenu() {
         cmd('Sorgente', 'mode', 'CmdOrCtrl+2', 'source'),
         cmd('Affiancato', 'mode', 'CmdOrCtrl+3', 'split'),
         sep,
+        cmd('Vista a pagine', 'togglePages', 'CmdOrCtrl+Shift+P'),
+        cmd('Imposta pagina…', 'pageSetup'),
+        sep,
         cmd('Struttura del documento', 'toggleOutline', 'CmdOrCtrl+Shift+O'),
         cmd('Sola lettura', 'toggleReadOnly'),
         sep,
@@ -1154,21 +1183,25 @@ function buildMenu() {
         {
           label: 'Tema',
           submenu: [
-            ['system', 'Come il sistema'],
-            ['light', 'Chiaro'],
-            ['dark', 'Scuro'],
-          ].map(([id, label]) => ({
-            label,
-            type: 'radio',
-            checked: theme === id,
-            click: (_i, win) => {
-              settings.theme = id
-              saveSettings()
-              nativeTheme.themeSource = id
-              for (const st of docs.values()) st.win.webContents.send('menu', 'theme', id)
-              buildMenu()
-            },
-          })),
+            cmd('Passa da chiaro a scuro', 'toggleTheme', 'CmdOrCtrl+Shift+D'),
+            sep,
+            ...[
+              ['system', 'Come il sistema'],
+              ['light', 'Chiaro'],
+              ['dark', 'Scuro'],
+            ].map(([id, label]) => ({
+              label,
+              type: 'radio',
+              checked: theme === id,
+              click: () => {
+                settings.theme = id
+                saveSettings()
+                nativeTheme.themeSource = id
+                for (const st of docs.values()) st.win.webContents.send('menu', 'theme', id)
+                buildMenu()
+              },
+            })),
+          ],
         },
         sep,
         { label: 'Schermo intero', role: 'togglefullscreen' },

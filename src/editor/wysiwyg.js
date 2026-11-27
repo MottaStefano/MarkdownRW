@@ -6,6 +6,7 @@ import { TableMap, selectionCell } from '@tiptap/pm/tables'
 import { createExtensions } from './extensions.js'
 import { createNodeViews, commitOpenRawEditors, hasOpenRawEditors } from './nodeviews.js'
 import { SearchExtension, setSearchQuery, clearSearch, searchStep, searchReplace, searchReplaceAll } from './search.js'
+import { PageDecorations } from './pages.js'
 import { markdownToDoc } from '../markdown/parse.js'
 import { docToMarkdown, docToMarkdownWithMap, serializeFragment } from '../markdown/serialize.js'
 import { markdownToPlainText } from '../markdown/text-io.js'
@@ -55,6 +56,7 @@ export class WysiwygEditor {
           placeholder: 'Scrivi qui…  Usa la barra in alto per titoli, grassetto, elenchi, tabelle, formule e simboli.',
         }),
         SearchExtension,
+        PageDecorations,
         Helpers,
       ],
       content: '<p></p>',

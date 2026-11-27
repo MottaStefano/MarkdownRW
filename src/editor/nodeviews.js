@@ -93,6 +93,12 @@ function codeBlockView(hooks) {
         editor.commands.focus()
       }
     })
+    // a click on the diagram puts the cursor in its code
+    preview.addEventListener('click', () => {
+      const pos = getPos()
+      if (typeof pos !== 'number' || !editor.isEditable) return
+      editor.chain().setTextSelection(pos + 1).focus().run()
+    })
     copy.addEventListener('click', () => {
       navigator.clipboard?.writeText(current.textContent)
       copy.textContent = 'Copiato'
@@ -225,6 +231,9 @@ function rawView(hooks) {
       const kind = current.attrs.kind
       const src = current.attrs.source || ''
       dom.dataset.kind = kind
+      // not on paper: the page view shows only a mark for it (styles/pages.css)
+      dom.classList.toggle('is-meta', kind === 'comment' || kind === 'refdef' || kind === 'pagebreak' || kind === 'footnote')
+      dom.classList.toggle('is-front', kind === 'frontmatter')
       badge.textContent = (RAW_LABELS[kind] || 'Blocco') + ' — doppio clic per modificare'
       body.innerHTML = ''
       if (kind === 'frontmatter' || kind === 'refdef') {
@@ -346,6 +355,9 @@ function htmlInlineView() {
         dom.className = 'md-html-inline'
         dom.textContent = html
         dom.title = 'HTML: ' + html
+        // the page view shows what the tag does on paper: a line break, or nothing
+        const tag = /^<\/?([A-Za-z][A-Za-z0-9-]*)/.exec(html.trim())
+        dom.dataset.tag = /^<!--/.test(html.trim()) ? 'comment' : tag ? tag[1].toLowerCase() : ''
       }
     }
     render()

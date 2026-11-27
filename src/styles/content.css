@@ -165,8 +165,9 @@
   white-space: nowrap;
 }
 .md-raw:hover .md-raw-badge, .md-raw.ProseMirror-selectednode .md-raw-badge, .md-raw.is-editing .md-raw-badge { opacity: 1; }
-.md-raw-body > :last-child { margin-bottom: 0; }
-.md-raw-body > :first-child { margin-top: 0; }
+/* (in the page view a protected block takes the room it takes on paper: see pages.css) */
+.pane:not(.is-paged) .md-raw-body > :last-child { margin-bottom: 0; }
+.pane:not(.is-paged) .md-raw-body > :first-child { margin-top: 0; }
 .md-raw[data-kind="comment"] { border-color: var(--border-muted); padding: 2px 10px; }
 .md-raw[data-kind="comment"] .md-raw-body { color: var(--fg-faint); font-size: 85%; font-style: italic; }
 .md-raw[data-kind="comment"] .md-raw-body::before { content: "<!-- "; font-style: normal; }

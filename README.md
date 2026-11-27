@@ -6,6 +6,8 @@ Lettore ed editor di file Markdown (`.md`) per Windows, con la resa grafica di G
 - **Modifica** in entrambe le viste.
 - **Formatta senza conoscere la sintassi**: barra degli strumenti e scorciatoie per titoli, grassetto, corsivo, sottolineato, barrato, apice, pedice, evidenziato, elenchi, citazioni, riquadri, tabelle, link, immagini, formule e simboli speciali.
 - **Esporta in PDF** scegliendo formato della pagina (A3, A4, A5, B5, Letter, Legal, Tabloid o personalizzato), orientamento, margini, carattere, numeri di pagina e segnalibri.
+- **Vista a pagine**: nella vista impaginata il documento può comparire su fogli separati, come in Word, con le pagine che iniziano e finiscono negli stessi punti del PDF.
+- **Tema chiaro o scuro** con un clic.
 
 Il piano di progetto e le scelte tecniche sono descritti in [PIANO.md](PIANO.md).
 
@@ -17,7 +19,7 @@ Il piano di progetto e le scelte tecniche sono descritti in [PIANO.md](PIANO.md)
 
 ## Installazione
 
-1. Esegui `release\MarkdownRW-Setup-1.0.1.exe`.
+1. Esegui `release\MarkdownRW-Setup-1.1.0.exe`.
 2. Windows potrebbe mostrare l'avviso *"Windows ha protetto il PC"*: l'installer non è firmato digitalmente. Fai clic su **Ulteriori informazioni → Esegui comunque**.
 3. L'installazione è per il solo utente corrente e non richiede permessi di amministratore. Vengono creati i collegamenti sul desktop e nel menu Start.
 
@@ -54,7 +56,17 @@ La barra degli strumenti funziona in tutte le viste: nella vista *Sorgente* inse
 | Trova / Sostituisci | `Ctrl+F` / `Ctrl+H` |
 | Esporta PDF / Stampa | `Ctrl+Maiusc+E` / `Ctrl+P` |
 | Struttura del documento | `Ctrl+Maiusc+O` |
-| Ingrandisci / riduci il testo | `Ctrl++` / `Ctrl+-` |
+| Vista a pagine | `Ctrl+Maiusc+P` |
+| Tema chiaro / scuro | `Ctrl+Maiusc+D` |
+| Ingrandisci / riduci il testo (o il foglio) | `Ctrl++` / `Ctrl+-` |
+
+### Vista a pagine
+
+![Vista a pagine](docs/screenshots/pagine.png)
+
+Il pulsante **Pagine** nella barra di stato (`Ctrl+Maiusc+P`, oppure **Visualizza → Vista a pagine**) mostra il documento su fogli separati, uno sotto l'altro, con i margini, il numero di pagina e, se richiesto, il titolo in alto. Formato, orientamento, margini e carattere sono quelli dell'esportazione PDF e si cambiano con **File → Imposta pagina…** o con un clic sul formato nella barra di stato. Si può scrivere normalmente; la barra di stato indica *Pagina N di M*.
+
+Le pagine non sono stimate: il testo viene impaginato dallo stesso motore che produce il PDF, con le stesse dimensioni e le stesse regole (titoli tenuti con il paragrafo che segue, blocchi di codice, citazioni, immagini e righe di tabella non spezzati, intestazione delle tabelle ripetuta, note in fondo, tabelle troppo larghe rimpicciolite). Su 64 documenti reali ogni pagina inizia nello stesso punto del PDF. Lo zoom ingrandisce il foglio senza cambiare dove finiscono righe e pagine. Per i documenti con più di 2000 blocchi la vista a pagine non è disponibile (rallenterebbe la scrittura).
 
 ### Altre funzioni
 
@@ -65,6 +77,7 @@ La barra degli strumenti funziona in tutte le viste: nella vista *Sorgente* inse
 - **Tabelle**: come in Markdown, la prima riga è sempre l'intestazione e l'allineamento vale per tutta la colonna; nel PDF le tabelle più larghe della pagina vengono rimpicciolite per starci.
 - **Blocchi protetti**: il testo che scrivi nel loro sorgente viene riletto come Markdown; se diventa testo normale, il blocco torna modificabile come il resto.
 - **Correttore ortografico** con suggerimenti nel menu del tasto destro.
+- **Tema chiaro o scuro**: il pulsante sole/luna in fondo a destra (`Ctrl+Maiusc+D`); da **Visualizza → Tema** si può anche seguire il tema di Windows.
 - **Sola lettura**: il lucchetto nella barra di stato impedisce modifiche accidentali (si può attivare per tutti i file nelle impostazioni).
 - Se il file viene modificato da un altro programma, Markdown RW lo ricarica (o chiede cosa fare se hai modifiche non salvate).
 - **Ripristino automatico**: le modifiche non salvate vengono messe al sicuro ogni 20 secondi; dopo una chiusura imprevista (crash, riavvio di Windows per gli aggiornamenti) il documento si riapre con le modifiche e puoi salvarle o scartarle.
@@ -103,7 +116,7 @@ npm install
 | :--- | :--- |
 | `npm run dev` | Interfaccia nel browser con ricaricamento automatico (http://localhost:5173, `?guida` apre la guida) |
 | `npm start` | Compila e avvia l'app desktop |
-| `npm test` | Test automatici (fedeltà Markdown, 652 esempi della specifica CommonMark, casi trovati dagli stress test) |
+| `npm test` | Test automatici (fedeltà Markdown, 652 esempi della specifica CommonMark, casi trovati dagli stress test, misure della pagina del PDF) |
 | `npm run test:stress` | Stress test: file Markdown reali e sessioni di modifiche casuali (vedi sotto) |
 | `npm run dist` | Crea l'installer in `release\` |
 
@@ -112,7 +125,7 @@ Per i test end-to-end dell'app desktop (`electron .` oppure l'eseguibile install
 | Variabile | Effetto |
 | :--- | :--- |
 | `MDRW_USER_DATA` | cartella delle impostazioni separata (per non toccare quella reale) |
-| `MDRW_E2E`, `MDRW_E2E_OUT` | esegue lo script JS indicato nella prima finestra (con accesso a `window.mdrwApp`, a `window.mdrwApp.debug` per rileggere il Markdown, a `window.mdrw.e2eInput` per veri eventi di tastiera e mouse e a `window.mdrw.e2eInfo` per l'elenco delle finestre), salva il risultato in JSON e chiude l'app |
+| `MDRW_E2E`, `MDRW_E2E_OUT` | esegue lo script JS indicato nella prima finestra (con accesso a `window.mdrwApp`, a `window.mdrwApp.debug` per rileggere il Markdown, a `window.mdrw.e2eInput` per veri eventi di tastiera e mouse, a `window.mdrw.e2eInfo` per l'elenco delle finestre, a `window.mdrw.e2eCapture(file)` per uno screenshot e a `window.mdrw.e2ePdf(job, file)` per scrivere un PDF senza finestre di dialogo), salva il risultato in JSON e chiude l'app |
 | `MDRW_CAPTURE`, `MDRW_CAPTURE_DELAY`, `MDRW_CAPTURE_EXIT` | salva uno screenshot PNG della finestra dopo il ritardo indicato (ms) |
 
 Gli **stress test** (`tests/stress/`) non fanno parte dei test normali perché durano alcuni minuti:
@@ -127,7 +140,7 @@ Gli **stress test** (`tests/stress/`) non fanno parte dei test normali perché d
 | `MDRW_FUZZ_SEED`, `MDRW_FUZZ_ONLY` | per ripetere una sessione: primo seme e parte del nome del file |
 | `MDRW_STRESS_REPORT` | file JSON in cui scrivere il dettaglio dei casi falliti |
 
-Su GitHub ogni push esegue i test (GitHub Actions). Creando un tag `v…` (ad esempio `git tag v1.0.1` e `git push --tags`) viene compilato l'installer e pubblicato come *release*.
+Su GitHub ogni push esegue i test (GitHub Actions). Creando un tag `v…` (ad esempio `git tag v1.1.0` e `git push --tags`) viene compilato l'installer e pubblicato come *release*.
 
 ```text
 electron/       processo principale (finestre, menu, file, PDF) e preload
