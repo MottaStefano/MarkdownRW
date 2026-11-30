@@ -1,108 +1,137 @@
 # Markdown RW
 
-Lettore ed editor di file Markdown (`.md`) per Windows, con la resa grafica di GitHub.
+A Markdown (`.md`) reader and editor for Windows that renders documents the way GitHub does.
 
-- **Leggi** i file impaginati come su GitHub oppure come testo sorgente, passando da una vista all'altra in qualsiasi momento.
-- **Modifica** in entrambe le viste.
-- **Formatta senza conoscere la sintassi**: barra degli strumenti e scorciatoie per titoli, grassetto, corsivo, sottolineato, barrato, apice, pedice, evidenziato, elenchi, citazioni, riquadri, tabelle, link, immagini, formule e simboli speciali.
-- **Esporta in PDF** scegliendo formato della pagina (A3, A4, A5, B5, Letter, Legal, Tabloid o personalizzato), orientamento, margini, carattere, numeri di pagina e segnalibri.
-- **Vista a pagine**: nella vista impaginata il documento può comparire su fogli separati, come in Word, con le pagine che iniziano e finiscono negli stessi punti del PDF.
-- **Tema chiaro o scuro** con un clic.
+- **Read** files rendered as on GitHub, or as Markdown source, and switch between the two at any time.
+- **Edit** in both views.
+- **Format without knowing the syntax.** The toolbar and keyboard shortcuts cover headings, bold, italic, underline, strikethrough, superscript, subscript and highlight. They also insert lists, quotes, alerts, tables, links, images, math and special symbols.
+- **Export to PDF** with the page size you choose (A3, A4, A5, B5, Letter, Legal, Tabloid or custom). You also set orientation, margins, font, page numbers and bookmarks.
+- **Page view.** Like Word, the document can be laid out on separate sheets. Pages start and end exactly where they will in the PDF.
+- **Light or dark theme** with one click.
+- **Six interface languages:** English, Italiano, Français, Español, Deutsch and 简体中文. By default the app follows the Windows display language; you can change it from **View → Language**.
 
-Il piano di progetto e le scelte tecniche sono descritti in [PIANO.md](PIANO.md).
+![The rendered view](docs/screenshots/rendered.png)
 
-![Vista impaginata](docs/screenshots/impaginato.png)
-
-| Vista affiancata (sorgente + anteprima) | Esportazione PDF |
+| Split view (source + live preview) | Page view |
 | :---: | :---: |
-| ![Vista affiancata](docs/screenshots/affiancato.png) | ![Esportazione PDF](docs/screenshots/esporta-pdf.png) |
+| ![Split view](docs/screenshots/split.png) | ![Page view](docs/screenshots/pages.png) |
 
-## Installazione
+| PDF export | Dark theme, French interface |
+| :---: | :---: |
+| ![PDF export](docs/screenshots/export-pdf.png) | ![Dark theme in French](docs/screenshots/dark-fr.png) |
 
-1. Esegui `release\MarkdownRW-Setup-1.1.0.exe`.
-2. Windows potrebbe mostrare l'avviso *"Windows ha protetto il PC"*: l'installer non è firmato digitalmente. Fai clic su **Ulteriori informazioni → Esegui comunque**.
-3. L'installazione è per il solo utente corrente e non richiede permessi di amministratore. Vengono creati i collegamenti sul desktop e nel menu Start.
+## Installation
 
-### Aprire i file .md con doppio clic
+1. Download `MarkdownRW-Setup-<version>.exe` from the [Releases](../../releases) page, or build it yourself (see [Development](#development)), and run it.
+2. Windows may warn that *"Windows protected your PC"*, because the installer is not digitally signed. Click **More info → Run anyway**.
+3. The installation is for the current user only and needs no administrator rights. Shortcuts are added to the desktop and the Start menu.
 
-L'installer registra Markdown RW come programma per i file `.md`, `.markdown`, `.mdown`, `.mkd`, ma Windows lascia scegliere all'utente il programma predefinito:
+### Opening .md files with a double click
 
-- la prima volta che fai doppio clic su un file `.md`, Windows chiede quale app usare: scegli **Markdown RW** e poi **Sempre**;
-- oppure dal menu **Aiuto → Apri i file .md con Markdown RW…**, che apre la pagina giusta delle impostazioni di Windows (fai clic su `.md` e scegli Markdown RW);
-- oppure: clic destro su un file `.md` → **Apri con → Scegli un'altra app → Markdown RW → Sempre**.
+The installer registers Markdown RW for `.md`, `.markdown`, `.mdown` and `.mkd` files, but Windows lets the user choose the default program. There are three ways to make the choice:
 
-## Uso
+- the first time you double-click a `.md` file, Windows asks which app to use: choose **Markdown RW**, then **Always**;
+- or use **Help → Open .md files with Markdown RW…**, which opens the right page of the Windows settings (click `.md` and choose Markdown RW);
+- or right-click a `.md` file → **Open with → Choose another app → Markdown RW → Always**.
 
-| Vista | Cosa fa | Tasti |
+## Usage
+
+| View | What it does | Keys |
 | :--- | :--- | :---: |
-| **Impaginato** | Documento formattato, modificabile direttamente | `Ctrl+1` |
-| **Sorgente** | Testo Markdown con evidenziazione | `Ctrl+2` |
-| **Affiancato** | Sorgente e anteprima aggiornata in tempo reale | `Ctrl+3` |
+| **Rendered** | The formatted document, editable directly | `Ctrl+1` |
+| **Source** | The Markdown text, with syntax highlighting | `Ctrl+2` |
+| **Split** | Source and a live preview side by side | `Ctrl+3` |
 
-La barra degli strumenti funziona in tutte le viste: nella vista *Sorgente* inserisce la sintassi Markdown al posto tuo. Il menu **Aiuto → Guida a Markdown RW** (`F1`) apre una guida interattiva con esempi di tutti gli elementi.
+The toolbar works in every view. In the *Source* view it writes the Markdown syntax for you. **Help → Markdown RW guide** (`F1`) opens an interactive guide, in the interface language, with examples of every element.
 
-### Scorciatoie principali
+### Main shortcuts
 
-| Azione | Tasti |
+| Action | Keys |
 | :--- | :--- |
-| Grassetto / Corsivo / Sottolineato | `Ctrl+B` / `Ctrl+I` / `Ctrl+U` |
-| Barrato | `Ctrl+Maiusc+X` |
-| Apice / Pedice | `Ctrl+.` / `Ctrl+,` |
-| Evidenziato / Codice | `Ctrl+Maiusc+H` / `Ctrl+E` |
-| Titolo 1…6 / Testo normale | `Ctrl+Alt+1…6` / `Ctrl+Alt+0` |
-| Elenco puntato / numerato / attività | `Ctrl+Maiusc+8` / `7` / `9` |
-| Citazione / Blocco di codice | `Ctrl+Maiusc+B` / `Ctrl+Alt+C` |
-| Link / Formula | `Ctrl+K` / `Ctrl+Maiusc+M` |
-| Trova / Sostituisci | `Ctrl+F` / `Ctrl+H` |
-| Esporta PDF / Stampa | `Ctrl+Maiusc+E` / `Ctrl+P` |
-| Struttura del documento | `Ctrl+Maiusc+O` |
-| Vista a pagine | `Ctrl+Maiusc+P` |
-| Tema chiaro / scuro | `Ctrl+Maiusc+D` |
-| Ingrandisci / riduci il testo (o il foglio) | `Ctrl++` / `Ctrl+-` |
+| Bold / Italic / Underline | `Ctrl+B` / `Ctrl+I` / `Ctrl+U` |
+| Strikethrough | `Ctrl+Shift+X` |
+| Superscript / Subscript | `Ctrl+.` / `Ctrl+,` |
+| Highlight / Inline code | `Ctrl+Shift+H` / `Ctrl+E` |
+| Heading 1…6 / Normal text | `Ctrl+Alt+1…6` / `Ctrl+Alt+0` |
+| Bulleted / numbered / task list | `Ctrl+Shift+8` / `7` / `9` |
+| Quote / Code block | `Ctrl+Shift+B` / `Ctrl+Alt+C` |
+| Link / Math | `Ctrl+K` / `Ctrl+Shift+M` |
+| Find / Replace | `Ctrl+F` / `Ctrl+H` |
+| Export PDF / Print | `Ctrl+Shift+E` / `Ctrl+P` |
+| Document outline | `Ctrl+Shift+O` |
+| Page view | `Ctrl+Shift+P` |
+| Light / dark theme | `Ctrl+Shift+D` |
+| Zoom in / out (text or sheet) | `Ctrl++` / `Ctrl+-` |
 
-### Vista a pagine
+### Page view
 
-![Vista a pagine](docs/screenshots/pagine.png)
+The **Pages** button in the status bar (`Ctrl+Shift+P`, or **View → Page view**) shows the document on separate sheets, one below the other. Each sheet has its margins, the page number and, if requested, the title at the top. Page size, orientation, margins and font are those of the PDF export. Change them with **File → Page setup…** or by clicking the page size in the status bar. You can keep typing as usual; the status bar shows *Page N of M*.
 
-Il pulsante **Pagine** nella barra di stato (`Ctrl+Maiusc+P`, oppure **Visualizza → Vista a pagine**) mostra il documento su fogli separati, uno sotto l'altro, con i margini, il numero di pagina e, se richiesto, il titolo in alto. Formato, orientamento, margini e carattere sono quelli dell'esportazione PDF e si cambiano con **File → Imposta pagina…** o con un clic sul formato nella barra di stato. Si può scrivere normalmente; la barra di stato indica *Pagina N di M*.
+The pages are not an estimate. The text is laid out by the same engine that produces the PDF, with the same dimensions and the same rules:
 
-Le pagine non sono stimate: il testo viene impaginato dallo stesso motore che produce il PDF, con le stesse dimensioni e le stesse regole (titoli tenuti con il paragrafo che segue, blocchi di codice, citazioni, immagini e righe di tabella non spezzati, intestazione delle tabelle ripetuta, note in fondo, tabelle troppo larghe rimpicciolite). Su 64 documenti reali ogni pagina inizia nello stesso punto del PDF. Lo zoom ingrandisce il foglio senza cambiare dove finiscono righe e pagine. Per i documenti con più di 2000 blocchi la vista a pagine non è disponibile (rallenterebbe la scrittura).
+- headings stay with the following paragraph;
+- code blocks, quotes, images and table rows are not split;
+- table headers repeat on each page;
+- footnotes go at the end;
+- tables that are too wide are scaled down.
 
-### Altre funzioni
+On 64 real-world documents, every page starts at the same point as in the PDF. Zooming enlarges the sheet without moving line or page breaks. The page view is not available for documents with more than 2000 blocks, because it would slow down typing.
 
-- **Link**: si aprono con `Ctrl+clic`; i link ad altri file `.md` li aprono in Markdown RW, le ancore (`#sezione`) portano al titolo corrispondente. Documenti, PDF e immagini collegati si aprono con il loro programma; per sicurezza gli altri tipi di file (programmi, script…) vengono solo mostrati nella loro cartella, e i percorsi di rete (`\\server\…`) non vengono mai aperti né caricati.
-- **Immagini**: incollale con `Ctrl+V` o trascinale nel documento; vengono salvate nella cartella `images/` accanto al file (la cartella si cambia nelle impostazioni).
-- **Formule** LaTeX (`$…$` e `$$…$$`), **diagrammi** Mermaid, **note a piè di pagina**, **riquadri** `> [!NOTE]`: come su GitHub.
-- **Emoji**: scrivendo `:smile:` compare 😄, come su GitHub (subito dopo, `Ctrl+Z` riporta il testo scritto).
-- **Tabelle**: come in Markdown, la prima riga è sempre l'intestazione e l'allineamento vale per tutta la colonna; nel PDF le tabelle più larghe della pagina vengono rimpicciolite per starci.
-- **Blocchi protetti**: il testo che scrivi nel loro sorgente viene riletto come Markdown; se diventa testo normale, il blocco torna modificabile come il resto.
-- **Correttore ortografico** con suggerimenti nel menu del tasto destro.
-- **Tema chiaro o scuro**: il pulsante sole/luna in fondo a destra (`Ctrl+Maiusc+D`); da **Visualizza → Tema** si può anche seguire il tema di Windows.
-- **Sola lettura**: il lucchetto nella barra di stato impedisce modifiche accidentali (si può attivare per tutti i file nelle impostazioni).
-- Se il file viene modificato da un altro programma, Markdown RW lo ricarica (o chiede cosa fare se hai modifiche non salvate).
-- **Ripristino automatico**: le modifiche non salvate vengono messe al sicuro ogni 20 secondi; dopo una chiusura imprevista (crash, riavvio di Windows per gli aggiornamenti) il documento si riapre con le modifiche e puoi salvarle o scartarle.
-- **Schermata iniziale** con i file recenti quando apri l'app senza un documento.
-- **Documenti molto grandi**: restano modificabili anche file di diversi megabyte. Un file con un paragrafo di migliaia di righe consecutive (un log, un elenco di valori senza righe vuote) si apre nella vista *Sorgente*, l'unica in cui resta fluido.
-- **File che non sono testo**: se apri per errore un file binario, viene mostrato in sola lettura, così un tasto premuto e un salvataggio non lo rovinano.
-- **Esporta in HTML** e **Copia come testo formattato** (per incollare in Word o in una e-mail) nel menu *File*.
+### More features
 
-### Fedeltà al file originale
+- **Links** open with `Ctrl+click`:
+  - links to other `.md` files open them in Markdown RW;
+  - anchors (`#section`) jump to the matching heading;
+  - linked documents, PDFs and images open in their own program;
+  - other file types (programs, scripts…) are only shown in their folder, for safety;
+  - network paths (`\\server\…`) are never opened or loaded.
+- **Images**: paste them with `Ctrl+V` or drag them into the document. They are saved in an `images/` folder next to the file; the folder name can be changed in the settings.
+- **Math** in LaTeX (`$…$` and `$$…$$`), **Mermaid diagrams**, **footnotes** and **alerts** (`> [!NOTE]`) all work as on GitHub.
+- **Emoji**: typing `:smile:` gives 😄, as on GitHub. Pressing `Ctrl+Z` right after brings back the typed text.
+- **Tables**: as in Markdown, the first row is always the header and alignment applies to a whole column. In the PDF, tables wider than the page are scaled down to fit.
+- **Protected blocks**: whatever you type in their source is read back as Markdown. If it turns into ordinary text, the block becomes editable like the rest of the document.
+- **Spell checker**, with suggestions in the right-click menu.
+- **Read-only mode**: the padlock in the status bar prevents accidental edits. It can be turned on for every file in the settings.
+- **Changes from other programs**: if another program changes the open file, Markdown RW reloads it, or asks what to do when you have unsaved changes.
+- **Automatic recovery**: unsaved changes are put in a safe place every 20 seconds. After an unexpected shutdown (a crash, or Windows restarting for updates) the document reopens with your changes, and you can save or discard them.
+- **Start screen** with recent files when the app opens without a document.
+- **Very large documents** of several megabytes remain editable. A file whose single paragraph runs for thousands of lines (a log, a list of values with no blank lines) opens in the *Source* view, the only one where it stays fluid.
+- **Files that are not text**: a binary file opened by mistake is shown read-only, so a keystroke and a save cannot damage it.
+- **Export to HTML** and **Copy as formatted text** (to paste into Word or an e-mail) are in the *File* menu.
 
-Salvando, i blocchi del documento che non hai modificato vengono riscritti **identici** all'originale; vengono rigenerati solo quelli che hai toccato. Si conservano codifica (UTF-8, UTF-8 con BOM, UTF-16 con o senza BOM, Windows-1252), fine riga (CRLF, LF o il vecchio CR; modificabile dalla barra di stato) e righe vuote. Il salvataggio passa da un file temporaneo, quindi un disco pieno o un'interruzione non lasciano mai il documento troncato; se non hai modificato nulla, il file non viene riscritto.
+### Faithful to the original file
 
-Ogni blocco rigenerato viene **riletto per controllo**: se il Markdown appena scritto non corrisponde a quello che vedi (capita con combinazioni insolite di grassetto, corsivo, apici e indirizzi web attaccati al testo), viene scritto in una forma più esplicita, ad esempio `<em>…</em>` al posto degli asterischi. Gli elementi che l'editor visuale non sa modificare (HTML libero, intestazione YAML, definizioni di link e di note) compaiono come **blocchi protetti**: si vedono impaginati e si modificano con un doppio clic.
+When you save, the blocks you did not change are written back **identical** to the original; only the blocks you touched are regenerated. Markdown RW also keeps:
 
-### Esportazione da riga di comando
+- the encoding: UTF-8, UTF-8 with BOM, UTF-16 with or without BOM, or Windows-1252;
+- the line endings: CRLF, LF or the old CR (you can change them from the status bar);
+- the blank lines.
+
+Saving goes through a temporary file, so a full disk or an interruption never leaves the document truncated. If nothing changed, the file is not rewritten.
+
+Every regenerated block is **read back as a check**. Sometimes the Markdown just written would not match what you see; this happens with unusual mixes of bold, italic, superscript and web addresses stuck to the text. Then the block is written in a more explicit form, for example `<em>…</em>` instead of asterisks.
+
+Some elements cannot be edited in the visual editor: raw HTML, the YAML front matter, link and footnote definitions. They appear as **protected blocks**, rendered normally; a double click edits their source.
+
+### Command-line export
 
 ```powershell
-& "$env:LOCALAPPDATA\Programs\Markdown RW\MarkdownRW.exe" --export-pdf documento.md --out documento.pdf --page A4
+& "$env:LOCALAPPDATA\Programs\Markdown RW\MarkdownRW.exe" --export-pdf document.md --out document.pdf --page A4
 ```
 
-Opzioni: `--page A3|A4|A5|B5|Letter|Legal|Tabloid` oppure `--page 160x240` (mm), `--landscape`, `--margin 20` (mm), `--serif`, `--font-size 11`, `--no-page-numbers`, `--no-outline`.
+Options:
 
-## Sviluppo
+- `--page A3|A4|A5|B5|Letter|Legal|Tabloid`, or a custom size such as `--page 160x240` (mm);
+- `--landscape`;
+- `--margin 20` (mm);
+- `--serif`;
+- `--font-size 11`;
+- `--no-page-numbers`;
+- `--no-outline`.
 
-Serve [Node.js](https://nodejs.org) 22 o successivo. Non occorre installarlo nel sistema: basta estrarre la versione portatile (zip) nella cartella `.tools\node` del progetto (esclusa da git) e aggiungerla al `PATH` della sessione:
+## Development
+
+You need [Node.js](https://nodejs.org) 22 or later. It does not have to be installed system-wide. Extract the portable (zip) version into the project's `.tools\node` folder, which git ignores, and add it to the session's `PATH`:
 
 ```powershell
 $env:Path = "$PWD\.tools\node;" + $env:Path
@@ -112,53 +141,88 @@ $env:Path = "$PWD\.tools\node;" + $env:Path
 npm install
 ```
 
-| Comando | Effetto |
+| Command | What it does |
 | :--- | :--- |
-| `npm run dev` | Interfaccia nel browser con ricaricamento automatico (http://localhost:5173, `?guida` apre la guida) |
-| `npm start` | Compila e avvia l'app desktop |
-| `npm test` | Test automatici (fedeltà Markdown, 652 esempi della specifica CommonMark, casi trovati dagli stress test, misure della pagina del PDF) |
-| `npm run test:stress` | Stress test: file Markdown reali e sessioni di modifiche casuali (vedi sotto) |
-| `npm run dist` | Crea l'installer in `release\` |
+| `npm run dev` | Runs the interface in the browser with live reload. Open http://localhost:5173; `?guida` opens the guide and `?lang=fr` picks a language. |
+| `npm start` | Builds and starts the desktop app. |
+| `npm test` | Runs the automated tests: Markdown round-trip fidelity, the 652 examples of the CommonMark spec, cases found by the stress tests, PDF page measurements and translation completeness. |
+| `npm run test:stress` | Runs the stress tests on real Markdown files and random editing sessions (see below). |
+| `npm run notices` | Regenerates `THIRD_PARTY_NOTICES.md` from the packages really included in the app. |
+| `npm run dist` | Builds the installer in `release\`. |
 
-Per i test end-to-end dell'app desktop (`electron .` oppure l'eseguibile installato) ci sono alcune variabili d'ambiente, ignorate nell'uso normale:
+### Translations
 
-| Variabile | Effetto |
+The interface text is written in Italian in the source code, and the Italian text is also the translation key: `t('Salva con nome…')`. The other languages are dictionaries in `electron/locales/<language>.json`, shared by the main process and the interface. The in-app guide has one file per language in `docs/guide/`.
+
+`node scripts/i18n-keys.mjs` lists:
+
+- keys missing from a dictionary;
+- entries no longer used;
+- placeholders (`{n}`) that differ from the key.
+
+The same check runs in `npm test`.
+
+### End-to-end tests
+
+A few environment variables are used by the end-to-end tests of the desktop app (`electron .` or the installed executable). Normal use ignores them.
+
+| Variable | Effect |
 | :--- | :--- |
-| `MDRW_USER_DATA` | cartella delle impostazioni separata (per non toccare quella reale) |
-| `MDRW_E2E`, `MDRW_E2E_OUT` | esegue lo script JS indicato nella prima finestra (con accesso a `window.mdrwApp`, a `window.mdrwApp.debug` per rileggere il Markdown, a `window.mdrw.e2eInput` per veri eventi di tastiera e mouse, a `window.mdrw.e2eInfo` per l'elenco delle finestre, a `window.mdrw.e2eCapture(file)` per uno screenshot e a `window.mdrw.e2ePdf(job, file)` per scrivere un PDF senza finestre di dialogo), salva il risultato in JSON e chiude l'app |
-| `MDRW_CAPTURE`, `MDRW_CAPTURE_DELAY`, `MDRW_CAPTURE_EXIT` | salva uno screenshot PNG della finestra dopo il ritardo indicato (ms) |
+| `MDRW_USER_DATA` | A separate settings folder, so the real one is left alone. |
+| `MDRW_E2E`, `MDRW_E2E_OUT` | Runs the given JS script in the first window, saves its result as JSON and closes the app. The script can use the hooks in the table below. |
+| `MDRW_CAPTURE`, `MDRW_CAPTURE_DELAY`, `MDRW_CAPTURE_EXIT` | Saves a PNG screenshot of the window after the given delay (ms). |
 
-Gli **stress test** (`tests/stress/`) non fanno parte dei test normali perché durano alcuni minuti:
-
-- `corpus.stress.js` legge tutti i file `.md` di una o più cartelle e controlla che ognuno torni identico se non viene toccato, e che riscrivendo un blocco alla volta il significato non cambi;
-- `edit-fuzz.stress.js` esegue nell'editor visuale migliaia di operazioni casuali (digitazione, formati, elenchi, tabelle, link, incolla, annulla, salva e riapri) e dopo ognuna salva, rilegge e confronta: quello che si vede deve essere quello che si salva.
-
-| Variabile | Effetto |
+| Hook | Use |
 | :--- | :--- |
-| `MDRW_CORPUS` | cartelle con i file da usare, separate da `;` (predefinito: i README in `node_modules`) |
-| `MDRW_FUZZ_SEEDS`, `MDRW_FUZZ_OPS`, `MDRW_FUZZ_DOCS` | sessioni per documento, operazioni per sessione, numero di documenti |
-| `MDRW_FUZZ_SEED`, `MDRW_FUZZ_ONLY` | per ripetere una sessione: primo seme e parte del nome del file |
-| `MDRW_STRESS_REPORT` | file JSON in cui scrivere il dettaglio dei casi falliti |
+| `window.mdrwApp` | the application |
+| `window.mdrwApp.debug` | reads the Markdown back |
+| `window.mdrw.e2eInput` | sends real keyboard and mouse events |
+| `window.mdrw.e2eInfo` | lists the windows |
+| `window.mdrw.e2eCapture(file)` | takes a screenshot |
+| `window.mdrw.e2ePdf(job, file)` | writes a PDF without dialogs |
 
-Su GitHub ogni push esegue i test (GitHub Actions). Creando un tag `v…` (ad esempio `git tag v1.1.0` e `git push --tags`) viene compilato l'installer e pubblicato come *release*.
+The **stress tests** (`tests/stress/`) are kept apart from the normal tests because they take a few minutes:
+
+- `corpus.stress.js` reads every `.md` file in one or more folders. Each file must come back identical when untouched, and rewriting one block at a time must not change its meaning.
+- `edit-fuzz.stress.js` performs thousands of random operations in the visual editor: typing, formats, lists, tables, links, paste, undo, save and reopen. After each one it saves, reads back and compares: what you see must be what is saved.
+
+| Variable | Effect |
+| :--- | :--- |
+| `MDRW_CORPUS` | Folders with the files to use, separated by `;`. The default is the READMEs in `node_modules`. |
+| `MDRW_FUZZ_SEEDS`, `MDRW_FUZZ_OPS`, `MDRW_FUZZ_DOCS` | The number of sessions per document, of operations per session and of documents. |
+| `MDRW_FUZZ_SEED`, `MDRW_FUZZ_ONLY` | Repeat one session: the first seed and part of the file name. |
+| `MDRW_STRESS_REPORT` | A JSON file in which to write the details of failed cases. |
+
+On GitHub every push runs the tests (GitHub Actions). Pushing a `v…` tag (for example `git tag v1.2.0` and `git push --tags`) builds the installer and publishes it as a *release*.
 
 ```text
-electron/       processo principale (finestre, menu, file, PDF) e preload
-src/markdown/   parser e serializzatore Markdown ⇄ editor, renderer stile GitHub
-src/editor/     editor visuale (TipTap/ProseMirror) ed editor sorgente (CodeMirror)
-src/ui/         barra degli strumenti, finestre di dialogo, ricerca, struttura
-src/app/        controller dell'applicazione e accesso al sistema
-docs/Guida.md   guida integrata
-tests/          test automatici
+electron/          main process (windows, menus, files, PDF), preload, dictionaries (locales/)
+src/markdown/      Markdown ⇄ editor parser and serializer, GitHub-style renderer
+src/editor/        visual editor (TipTap/ProseMirror) and source editor (CodeMirror)
+src/ui/            toolbar, dialogs, search, outline
+src/app/           application controller and system access
+src/i18n/          interface language
+docs/guide/        built-in guide, one file per language
+tests/             automated tests
 ```
 
-## Limiti noti
+The design notes ([PIANO.md](PIANO.md)) are in Italian.
 
-- L'installer non è firmato digitalmente (vedi l'avviso di SmartScreen sopra).
-- Il Markdown non ha colori del testo, allineamento dei paragrafi o dimensioni dei caratteri: per restare compatibile con GitHub l'editor non li offre. Sottolineato ed evidenziato vengono salvati come `<ins>` e `<mark>`.
-- I blocchi HTML che racchiudono altro Markdown (ad esempio `<details>` o `<div align="center">`) si vedono impaginati ma, nella vista *Impaginato*, si modificano con un doppio clic sul loro sorgente.
-- Un file con terminazioni di riga miste (CRLF e LF insieme) viene uniformato al primo salvataggio dopo una modifica.
-- Un indirizzo web scritto come semplice testo diventa un link quando il file viene riaperto, come su GitHub: togliere il link a un indirizzo non ha effetto duraturo.
-- Nella vista *Impaginato* un singolo paragrafo di migliaia di righe è lento da modificare (per questo quei file si aprono nella vista *Sorgente*).
-- Un elenco che contiene una definizione di link (`[rif]: indirizzo`), oppure voci normali e caselle insieme, è un blocco protetto.
-- Un file UTF-8 con qualche byte non valido viene aperto comunque (con un avviso): i caratteri illeggibili sono indicati con `�` e restano così al salvataggio.
+## Known limitations
+
+- The installer is not digitally signed (see the SmartScreen warning above).
+- Markdown has no text colours, paragraph alignment or font sizes. To stay compatible with GitHub, the editor does not offer them. Underline and highlight are saved as `<ins>` and `<mark>`.
+- HTML blocks that wrap other Markdown (such as `<details>` or `<div align="center">`) are rendered, but in the *Rendered* view their source is edited with a double click.
+- A file with mixed line endings (CRLF and LF together) is made uniform at the first save after a change.
+- As on GitHub, a web address written as plain text becomes a link when the file is reopened. Removing the link from an address has no lasting effect.
+- In the *Rendered* view a single paragraph thousands of lines long is slow to edit, which is why such files open in the *Source* view.
+- These lists are protected blocks:
+  - a list that contains a link definition (`[ref]: address`);
+  - a list that mixes ordinary items and checkboxes.
+- A UTF-8 file with a few invalid bytes still opens, with a warning. The unreadable characters are shown as `�` and stay that way when saved.
+
+## License
+
+Markdown RW is released under the [MIT License](LICENSE).
+
+The app bundles open-source libraries such as TipTap/ProseMirror, CodeMirror, markdown-it, KaTeX, Mermaid, highlight.js and DOMPurify. They are listed with their licenses in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). All are permissive (MIT, ISC, BSD, Apache-2.0) and compatible with the MIT License, with one exception: `elkjs`, an optional Mermaid layout engine, is distributed unmodified under the Eclipse Public License 2.0. That license allows it to be shipped inside an MIT-licensed application.

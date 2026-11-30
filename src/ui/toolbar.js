@@ -1,17 +1,20 @@
 // Formatting toolbar shared by the visual and the source editor.
 import { icon } from './icons.js'
 import { h, openMenu, openTablePicker, openSymbolPicker, alertMenuItems } from './dialogs.js'
+import { t, kbd } from '../i18n/i18n.js'
 
 const STYLES = [
-  { id: 0, label: 'Testo normale', shortcut: 'Ctrl+Alt+0' },
-  { id: 1, label: 'Titolo 1', shortcut: 'Ctrl+Alt+1' },
-  { id: 2, label: 'Titolo 2', shortcut: 'Ctrl+Alt+2' },
-  { id: 3, label: 'Titolo 3', shortcut: 'Ctrl+Alt+3' },
-  { id: 4, label: 'Titolo 4', shortcut: 'Ctrl+Alt+4' },
-  { id: 5, label: 'Titolo 5', shortcut: 'Ctrl+Alt+5' },
-  { id: 6, label: 'Titolo 6', shortcut: 'Ctrl+Alt+6' },
-  { id: 'code', label: 'Blocco di codice', shortcut: 'Ctrl+Alt+C' },
+  { id: 0, label: t('Testo normale'), shortcut: kbd('Ctrl+Alt+0') },
+  { id: 1, label: t('Titolo 1'), shortcut: kbd('Ctrl+Alt+1') },
+  { id: 2, label: t('Titolo 2'), shortcut: kbd('Ctrl+Alt+2') },
+  { id: 3, label: t('Titolo 3'), shortcut: kbd('Ctrl+Alt+3') },
+  { id: 4, label: t('Titolo 4'), shortcut: kbd('Ctrl+Alt+4') },
+  { id: 5, label: t('Titolo 5'), shortcut: kbd('Ctrl+Alt+5') },
+  { id: 6, label: t('Titolo 6'), shortcut: kbd('Ctrl+Alt+6') },
+  { id: 'code', label: t('Blocco di codice'), shortcut: kbd('Ctrl+Alt+C') },
 ]
+
+const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
 
 const TOGGLES = ['bold', 'italic', 'underline', 'strike', 'superscript', 'subscript', 'highlight', 'code', 'bulletList', 'orderedList', 'taskList', 'link']
 
@@ -22,14 +25,14 @@ export class Toolbar {
     this.buttons = new Map()
     root.innerHTML = ''
     root.setAttribute('role', 'toolbar')
-    root.setAttribute('aria-label', 'Formattazione')
+    root.setAttribute('aria-label', t('Formattazione'))
 
     const group = (cls, ...items) => h('div', { class: 'tb-group ' + cls }, ...items)
     const btn = (id, ic, label, shortcut, onClick) => {
       const b = h('button', {
         class: 'tb-btn',
         type: 'button',
-        title: shortcut ? `${label} (${shortcut})` : label,
+        title: shortcut ? `${label} (${kbd(shortcut)})` : label,
         'aria-label': label,
         'data-id': id,
         html: icon(ic),
@@ -52,7 +55,7 @@ export class Toolbar {
     }
 
     // paragraph style dropdown
-    this.styleBtn = h('button', { class: 'tb-style', type: 'button', title: 'Stile del paragrafo', 'aria-haspopup': 'menu' }, h('span', { class: 'tb-style-label' }, 'Testo normale'), h('span', { class: 'caret', html: icon('chevronDown', 12) }))
+    this.styleBtn = h('button', { class: 'tb-style', type: 'button', title: t('Stile del paragrafo'), 'aria-haspopup': 'menu' }, h('span', { class: 'tb-style-label' }, t('Testo normale')), h('span', { class: 'caret', html: icon('chevronDown', 12) }))
     this.styleBtn.addEventListener('mousedown', (e) => e.preventDefault())
     this.styleBtn.addEventListener('click', () => {
       const st = app.activeState()
@@ -60,7 +63,7 @@ export class Toolbar {
       openMenu(
         this.styleBtn,
         STYLES.map((s) => ({
-          html: `<span class="style-preview style-${s.id}">${s.label}</span>`,
+          html: `<span class="style-preview style-${s.id}">${escapeHtml(s.label)}</span>`,
           shortcut: s.shortcut,
           checked: s.id === current,
           onClick: () => (s.id === 'code' ? app.format('codeBlock') : app.format('heading', s.id)),
@@ -69,86 +72,86 @@ export class Toolbar {
     })
 
     root.append(
-      group('g-history', btn('undo', 'undo', 'Annulla', 'Ctrl+Z'), btn('redo', 'redo', 'Ripeti', 'Ctrl+Y')),
+      group('g-history', btn('undo', 'undo', t('undo::Annulla'), 'Ctrl+Z'), btn('redo', 'redo', t('Ripeti'), 'Ctrl+Y')),
       group('g-style', this.styleBtn),
       group(
         'g-inline',
-        btn('bold', 'bold', 'Grassetto', 'Ctrl+B'),
-        btn('italic', 'italic', 'Corsivo', 'Ctrl+I'),
-        btn('underline', 'underline', 'Sottolineato', 'Ctrl+U'),
-        btn('strike', 'strike', 'Barrato', 'Ctrl+Maiusc+X'),
-        btn('superscript', 'superscript', 'Apice', 'Ctrl+.'),
-        btn('subscript', 'subscript', 'Pedice', 'Ctrl+,'),
-        optional(btn('highlight', 'highlight', 'Evidenziato', 'Ctrl+Maiusc+H')),
-        btn('code', 'code', 'Codice in linea', 'Ctrl+E'),
-        optional(btn('clearFormatting', 'clear', 'Cancella formattazione')),
+        btn('bold', 'bold', t('Grassetto'), 'Ctrl+B'),
+        btn('italic', 'italic', t('Corsivo'), 'Ctrl+I'),
+        btn('underline', 'underline', t('Sottolineato'), 'Ctrl+U'),
+        btn('strike', 'strike', t('Barrato'), 'Ctrl+Maiusc+X'),
+        btn('superscript', 'superscript', t('Apice'), 'Ctrl+.'),
+        btn('subscript', 'subscript', t('Pedice'), 'Ctrl+,'),
+        optional(btn('highlight', 'highlight', t('Evidenziato'), 'Ctrl+Maiusc+H')),
+        btn('code', 'code', t('Codice in linea'), 'Ctrl+E'),
+        optional(btn('clearFormatting', 'clear', t('Cancella formattazione'))),
       ),
       group(
         'g-lists',
-        btn('bulletList', 'bulletList', 'Elenco puntato', 'Ctrl+Maiusc+8'),
-        btn('orderedList', 'orderedList', 'Elenco numerato', 'Ctrl+Maiusc+7'),
-        btn('taskList', 'taskList', 'Elenco di attività (caselle)', 'Ctrl+Maiusc+9'),
-        optional(btn('outdent', 'outdent', 'Riduci rientro', 'Maiusc+Tab')),
-        optional(btn('indent', 'indent', 'Aumenta rientro', 'Tab')),
+        btn('bulletList', 'bulletList', t('Elenco puntato'), 'Ctrl+Maiusc+8'),
+        btn('orderedList', 'orderedList', t('Elenco numerato'), 'Ctrl+Maiusc+7'),
+        btn('taskList', 'taskList', t('Elenco di attività (caselle)'), 'Ctrl+Maiusc+9'),
+        optional(btn('outdent', 'outdent', t('Riduci rientro'), 'Maiusc+Tab')),
+        optional(btn('indent', 'indent', t('Aumenta rientro'), 'Tab')),
       ),
       group(
         'g-blocks',
-        btn('blockquote', 'quote', 'Citazione', 'Ctrl+Maiusc+B'),
-        dropBtn('alert', 'callout', 'Riquadro (Nota, Suggerimento, Attenzione…)', (b) =>
-          openMenu(b, alertMenuItems((t) => app.format('alert', t), app.activeState().alert)),
+        btn('blockquote', 'quote', t('Citazione'), 'Ctrl+Maiusc+B'),
+        dropBtn('alert', 'callout', t('Riquadro (Nota, Suggerimento, Attenzione…)'), (b) =>
+          openMenu(b, alertMenuItems((type) => app.format('alert', type), app.activeState().alert)),
         ),
-        btn('codeBlock', 'codeBlock', 'Blocco di codice', 'Ctrl+Alt+C'),
-        dropBtn('table', 'table', 'Tabella', (b) => this.openTableMenu(b)),
-        btn('link', 'link', 'Link', 'Ctrl+K', () => app.command('link')),
-        btn('image', 'image', 'Immagine', null, () => app.command('image')),
-        dropBtn('math', 'formula', 'Formula matematica', (b) =>
+        btn('codeBlock', 'codeBlock', t('Blocco di codice'), 'Ctrl+Alt+C'),
+        dropBtn('table', 'table', t('Tabella'), (b) => this.openTableMenu(b)),
+        btn('link', 'link', t('Link'), 'Ctrl+K', () => app.command('link')),
+        btn('image', 'image', t('Immagine'), null, () => app.command('image')),
+        dropBtn('math', 'formula', t('Formula matematica'), (b) =>
           openMenu(b, [
-            { label: 'Formula nel testo  ($…$)', icon: 'formula', shortcut: 'Ctrl+Maiusc+M', onClick: () => app.command('math') },
-            { label: 'Formula a blocco  ($$…$$)', icon: 'formula', onClick: () => app.command('mathBlock') },
+            { label: t('Formula nel testo') + '  ($…$)', icon: 'formula', shortcut: kbd('Ctrl+Maiusc+M'), onClick: () => app.command('math') },
+            { label: t('Formula a blocco') + '  ($$…$$)', icon: 'formula', onClick: () => app.command('mathBlock') },
           ]),
         ),
-        btn('symbols', 'symbol', 'Simboli speciali', null, (b) => openSymbolPicker(b, (ch) => app.format('insertText', ch))),
-        dropBtn('insertMore', 'more', 'Altro', (b) =>
+        btn('symbols', 'symbol', t('Simboli speciali'), null, (b) => openSymbolPicker(b, (ch) => app.format('insertText', ch))),
+        dropBtn('insertMore', 'more', t('Altro'), (b) =>
           openMenu(b, [
-            { label: 'Evidenziato', icon: 'highlight', shortcut: 'Ctrl+Maiusc+H', onClick: () => app.format('highlight') },
-            { label: 'Cancella formattazione', icon: 'clear', onClick: () => app.format('clearFormatting') },
-            { label: 'Aumenta rientro', icon: 'indent', shortcut: 'Tab', onClick: () => app.format('indent') },
-            { label: 'Riduci rientro', icon: 'outdent', shortcut: 'Maiusc+Tab', onClick: () => app.format('outdent') },
+            { label: t('Evidenziato'), icon: 'highlight', shortcut: kbd('Ctrl+Maiusc+H'), onClick: () => app.format('highlight') },
+            { label: t('Cancella formattazione'), icon: 'clear', onClick: () => app.format('clearFormatting') },
+            { label: t('Aumenta rientro'), icon: 'indent', shortcut: kbd('Tab'), onClick: () => app.format('indent') },
+            { label: t('Riduci rientro'), icon: 'outdent', shortcut: kbd('Maiusc+Tab'), onClick: () => app.format('outdent') },
             '-',
-            { label: 'Linea orizzontale', icon: 'hr', onClick: () => app.format('hr') },
-            { label: 'Interruzione di pagina (PDF)', icon: 'pageBreak', onClick: () => app.format('pageBreak') },
+            { label: t('Linea orizzontale'), icon: 'hr', onClick: () => app.format('hr') },
+            { label: t('Interruzione di pagina (PDF)'), icon: 'pageBreak', onClick: () => app.format('pageBreak') },
             '-',
-            { label: 'Trova e sostituisci', icon: 'search', shortcut: 'Ctrl+F', onClick: () => app.command('find') },
-            { label: 'Struttura del documento', icon: 'outline', shortcut: 'Ctrl+Maiusc+O', onClick: () => app.command('toggleOutline') },
-            { label: 'Vista a pagine', icon: 'pages', shortcut: 'Ctrl+Maiusc+P', checked: !!app.settings.showPages, onClick: () => app.command('togglePages') },
-            { label: 'Imposta pagina…', icon: 'pdf', onClick: () => app.command('pageSetup') },
-            { label: 'Copia come testo formattato (Word, e-mail)', icon: 'copy', onClick: () => app.command('copyHtml') },
+            { label: t('Trova e sostituisci'), icon: 'search', shortcut: kbd('Ctrl+F'), onClick: () => app.command('find') },
+            { label: t('Struttura del documento'), icon: 'outline', shortcut: kbd('Ctrl+Maiusc+O'), onClick: () => app.command('toggleOutline') },
+            { label: t('Vista a pagine'), icon: 'pages', shortcut: kbd('Ctrl+Maiusc+P'), checked: !!app.settings.showPages, onClick: () => app.command('togglePages') },
+            { label: t('Imposta pagina…'), icon: 'pdf', onClick: () => app.command('pageSetup') },
+            { label: t('Copia come testo formattato (Word, e-mail)'), icon: 'copy', onClick: () => app.command('copyHtml') },
           ]),
         ),
       ),
       h('div', { class: 'tb-spacer' }),
       group(
         'g-view',
-        optional(btn('find', 'search', 'Trova e sostituisci', 'Ctrl+F', () => app.command('find'))),
-        optional(btn('outline', 'outline', 'Struttura del documento', 'Ctrl+Maiusc+O', () => app.command('toggleOutline'))),
-        optional(btn('pages', 'pages', 'Vista a pagine: i fogli come nel PDF', 'Ctrl+Maiusc+P', () => app.command('togglePages'))),
+        optional(btn('find', 'search', t('Trova e sostituisci'), 'Ctrl+F', () => app.command('find'))),
+        optional(btn('outline', 'outline', t('Struttura del documento'), 'Ctrl+Maiusc+O', () => app.command('toggleOutline'))),
+        optional(btn('pages', 'pages', t('Vista a pagine: i fogli come nel PDF'), 'Ctrl+Maiusc+P', () => app.command('togglePages'))),
       ),
     )
 
     const modes = [
-      ['wysiwyg', 'modeRendered', 'Impaginato', 'Vista impaginata: leggi e modifica il documento formattato (Ctrl+1)'],
-      ['source', 'modeSource', 'Sorgente', 'Vista sorgente: il testo Markdown originale (Ctrl+2)'],
-      ['split', 'modeSplit', 'Affiancato', 'Sorgente e anteprima affiancate (Ctrl+3)'],
+      ['wysiwyg', 'modeRendered', t('Impaginato'), t('Vista impaginata: leggi e modifica il documento formattato ({key})', { key: kbd('Ctrl+1') })],
+      ['source', 'modeSource', t('Sorgente'), t('Vista sorgente: il testo Markdown originale ({key})', { key: kbd('Ctrl+2') })],
+      ['split', 'modeSplit', t('Affiancato'), t('Sorgente e anteprima affiancate ({key})', { key: kbd('Ctrl+3') })],
     ]
     this.modeBtns = new Map()
-    const seg = h('div', { class: 'mode-switch', role: 'radiogroup', 'aria-label': 'Vista' })
+    const seg = h('div', { class: 'mode-switch', role: 'radiogroup', 'aria-label': t('Vista') })
     for (const [id, ic, label, title] of modes) {
-      const b = h('button', { class: 'mode-btn', type: 'button', role: 'radio', title, 'data-mode': id, html: icon(ic, 16) + `<span>${label}</span>` })
+      const b = h('button', { class: 'mode-btn', type: 'button', role: 'radio', title, 'data-mode': id, html: icon(ic, 16) + `<span>${escapeHtml(label)}</span>` })
       b.addEventListener('click', () => app.setMode(id))
       this.modeBtns.set(id, b)
       seg.append(b)
     }
-    const pdf = h('button', { class: 'tb-pdf', type: 'button', title: 'Esporta in PDF (Ctrl+Maiusc+E)', html: icon('pdf', 16) + '<span>PDF</span>' })
+    const pdf = h('button', { class: 'tb-pdf', type: 'button', title: t('Esporta in PDF ({key})', { key: kbd('Ctrl+Maiusc+E') }), html: icon('pdf', 16) + '<span>PDF</span>' })
     pdf.addEventListener('click', () => app.command('exportPdf'))
     root.append(group('g-mode', seg), group('g-pdf', pdf))
   }
@@ -159,18 +162,18 @@ export class Toolbar {
     const extra =
       st.table && app.mode === 'wysiwyg'
         ? [
-            { label: 'Inserisci riga sopra', icon: 'arrowUp', onClick: () => app.format('tableAddRowBefore') },
-            { label: 'Inserisci riga sotto', icon: 'arrowDown', onClick: () => app.format('tableAddRowAfter') },
-            { label: 'Inserisci colonna a sinistra', icon: 'outdent', onClick: () => app.format('tableAddColBefore') },
-            { label: 'Inserisci colonna a destra', icon: 'indent', onClick: () => app.format('tableAddColAfter') },
+            { label: t('Inserisci riga sopra'), icon: 'arrowUp', onClick: () => app.format('tableAddRowBefore') },
+            { label: t('Inserisci riga sotto'), icon: 'arrowDown', onClick: () => app.format('tableAddRowAfter') },
+            { label: t('Inserisci colonna a sinistra'), icon: 'outdent', onClick: () => app.format('tableAddColBefore') },
+            { label: t('Inserisci colonna a destra'), icon: 'indent', onClick: () => app.format('tableAddColAfter') },
             '-',
-            { label: 'Allinea colonna a sinistra', icon: 'alignLeft', onClick: () => app.format('tableAlign', 'left') },
-            { label: 'Allinea colonna al centro', icon: 'alignCenter', onClick: () => app.format('tableAlign', 'center') },
-            { label: 'Allinea colonna a destra', icon: 'alignRight', onClick: () => app.format('tableAlign', 'right') },
+            { label: t('Allinea colonna a sinistra'), icon: 'alignLeft', onClick: () => app.format('tableAlign', 'left') },
+            { label: t('Allinea colonna al centro'), icon: 'alignCenter', onClick: () => app.format('tableAlign', 'center') },
+            { label: t('Allinea colonna a destra'), icon: 'alignRight', onClick: () => app.format('tableAlign', 'right') },
             '-',
-            { label: 'Elimina riga', icon: 'trash', onClick: () => app.format('tableDeleteRow') },
-            { label: 'Elimina colonna', icon: 'trash', onClick: () => app.format('tableDeleteCol') },
-            { label: 'Elimina tabella', icon: 'trash', onClick: () => app.format('tableDelete') },
+            { label: t('Elimina riga'), icon: 'trash', onClick: () => app.format('tableDeleteRow') },
+            { label: t('Elimina colonna'), icon: 'trash', onClick: () => app.format('tableDeleteCol') },
+            { label: t('Elimina tabella'), icon: 'trash', onClick: () => app.format('tableDelete') },
           ]
         : []
     openTablePicker(anchor, (size) => app.format('table', size), extra)

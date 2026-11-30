@@ -12,32 +12,33 @@ import {
   search, highlightSelectionMatches, SearchQuery, setSearchQuery, findNext, findPrevious,
   replaceNext, replaceAll, openSearchPanel, closeSearchPanel, searchPanelOpen,
 } from '@codemirror/search'
-import { tags as t } from '@lezer/highlight'
+import { tags as tg } from '@lezer/highlight'
+import { t } from '../i18n/i18n.js'
 
 const highlight = HighlightStyle.define([
-  { tag: t.heading1, fontWeight: '700', fontSize: '1.45em' },
-  { tag: t.heading2, fontWeight: '700', fontSize: '1.25em' },
-  { tag: t.heading3, fontWeight: '700', fontSize: '1.1em' },
-  { tag: [t.heading4, t.heading5, t.heading6], fontWeight: '700' },
-  { tag: t.strong, fontWeight: '700' },
-  { tag: t.emphasis, fontStyle: 'italic' },
-  { tag: t.strikethrough, textDecoration: 'line-through' },
-  { tag: t.link, color: 'var(--src-link)' },
-  { tag: t.url, color: 'var(--src-url)', textDecoration: 'underline' },
-  { tag: t.monospace, color: 'var(--src-code)' },
-  { tag: t.quote, color: 'var(--src-quote)' },
-  { tag: [t.processingInstruction, t.contentSeparator, t.labelName], color: 'var(--src-markup)' },
-  { tag: t.meta, color: 'var(--src-markup)' },
-  { tag: [t.comment, t.blockComment], color: 'var(--hl-comment)', fontStyle: 'italic' },
-  { tag: [t.angleBracket, t.tagName], color: 'var(--hl-tag)' },
-  { tag: t.attributeName, color: 'var(--hl-attr)' },
-  { tag: [t.keyword, t.modifier, t.operatorKeyword, t.controlKeyword], color: 'var(--hl-keyword)' },
-  { tag: [t.string, t.special(t.string), t.regexp, t.attributeValue], color: 'var(--hl-string)' },
-  { tag: [t.number, t.bool, t.null, t.atom], color: 'var(--hl-number)' },
-  { tag: [t.function(t.variableName), t.function(t.propertyName)], color: 'var(--hl-function)' },
-  { tag: [t.typeName, t.className, t.namespace], color: 'var(--hl-type)' },
-  { tag: [t.definition(t.variableName), t.propertyName], color: 'var(--hl-property)' },
-  { tag: t.invalid, color: 'var(--hl-invalid)' },
+  { tag: tg.heading1, fontWeight: '700', fontSize: '1.45em' },
+  { tag: tg.heading2, fontWeight: '700', fontSize: '1.25em' },
+  { tag: tg.heading3, fontWeight: '700', fontSize: '1.1em' },
+  { tag: [tg.heading4, tg.heading5, tg.heading6], fontWeight: '700' },
+  { tag: tg.strong, fontWeight: '700' },
+  { tag: tg.emphasis, fontStyle: 'italic' },
+  { tag: tg.strikethrough, textDecoration: 'line-through' },
+  { tag: tg.link, color: 'var(--src-link)' },
+  { tag: tg.url, color: 'var(--src-url)', textDecoration: 'underline' },
+  { tag: tg.monospace, color: 'var(--src-code)' },
+  { tag: tg.quote, color: 'var(--src-quote)' },
+  { tag: [tg.processingInstruction, tg.contentSeparator, tg.labelName], color: 'var(--src-markup)' },
+  { tag: tg.meta, color: 'var(--src-markup)' },
+  { tag: [tg.comment, tg.blockComment], color: 'var(--hl-comment)', fontStyle: 'italic' },
+  { tag: [tg.angleBracket, tg.tagName], color: 'var(--hl-tag)' },
+  { tag: tg.attributeName, color: 'var(--hl-attr)' },
+  { tag: [tg.keyword, tg.modifier, tg.operatorKeyword, tg.controlKeyword], color: 'var(--hl-keyword)' },
+  { tag: [tg.string, tg.special(tg.string), tg.regexp, tg.attributeValue], color: 'var(--hl-string)' },
+  { tag: [tg.number, tg.bool, tg.null, tg.atom], color: 'var(--hl-number)' },
+  { tag: [tg.function(tg.variableName), tg.function(tg.propertyName)], color: 'var(--hl-function)' },
+  { tag: [tg.typeName, tg.className, tg.namespace], color: 'var(--hl-type)' },
+  { tag: [tg.definition(tg.variableName), tg.propertyName], color: 'var(--hl-property)' },
+  { tag: tg.invalid, color: 'var(--hl-invalid)' },
 ])
 
 const theme = EditorView.theme({
@@ -500,7 +501,7 @@ export class SourceEditor {
       case 'table': {
         const rows = arg?.rows || 3
         const cols = arg?.cols || 3
-        const header = '| ' + Array.from({ length: cols }, (_, i) => `Colonna ${i + 1}`).join(' | ') + ' |'
+        const header = '| ' + Array.from({ length: cols }, (_, i) => t('Colonna {n}', { n: i + 1 })).join(' | ') + ' |'
         const delim = '| ' + Array.from({ length: cols }, () => '---------').join(' | ') + ' |'
         const body = Array.from({ length: Math.max(1, rows - 1) }, () => '| ' + Array.from({ length: cols }, () => '         ').join(' | ') + ' |')
         return this.insertBlock([header, delim, ...body].join('\n'), 2)

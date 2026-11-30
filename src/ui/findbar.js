@@ -1,14 +1,15 @@
 // Find & replace bar (works with the visual and the source editor).
 import { icon } from './icons.js'
 import { h } from './dialogs.js'
+import { t, tn, kbd } from '../i18n/i18n.js'
 
 export class FindBar {
   constructor(root, app) {
     this.app = app
     this.root = root
     this.opts = { caseSensitive: false, wholeWord: false, regex: false }
-    this.findIn = h('input', { type: 'text', class: 'find-input', placeholder: 'Trova', 'aria-label': 'Trova', spellcheck: 'false' })
-    this.replaceIn = h('input', { type: 'text', class: 'find-input', placeholder: 'Sostituisci con', 'aria-label': 'Sostituisci con', spellcheck: 'false' })
+    this.findIn = h('input', { type: 'text', class: 'find-input', placeholder: t('Trova'), 'aria-label': t('Trova'), spellcheck: 'false' })
+    this.replaceIn = h('input', { type: 'text', class: 'find-input', placeholder: t('Sostituisci con'), 'aria-label': t('Sostituisci con'), spellcheck: 'false' })
     this.count = h('span', { class: 'find-count' })
     const optBtn = (key, ic, label) => {
       const b = h('button', { class: 'icon-btn small', type: 'button', title: label, 'aria-label': label, 'aria-pressed': 'false', html: icon(ic, 16) })
@@ -25,10 +26,10 @@ export class FindBar {
       'div',
       { class: 'find-row' },
       this.replaceIn,
-      h('button', { class: 'btn small', type: 'button', onclick: () => this.replaceOne() }, 'Sostituisci'),
-      h('button', { class: 'btn small', type: 'button', onclick: () => this.replaceAll() }, 'Sostituisci tutto'),
+      h('button', { class: 'btn small', type: 'button', onclick: () => this.replaceOne() }, t('Sostituisci')),
+      h('button', { class: 'btn small', type: 'button', onclick: () => this.replaceAll() }, t('Sostituisci tutto')),
     )
-    this.toggleReplaceBtn = iconBtn('chevronDown', 'Mostra sostituzione', () => this.setReplaceVisible(this.replaceRow.hidden))
+    this.toggleReplaceBtn = iconBtn('chevronDown', t('Mostra sostituzione'), () => this.setReplaceVisible(this.replaceRow.hidden))
     root.append(
       h(
         'div',
@@ -41,13 +42,13 @@ export class FindBar {
             'div',
             { class: 'find-row' },
             this.findIn,
-            optBtn('caseSensitive', 'caseSensitive', 'Maiuscole/minuscole'),
-            optBtn('wholeWord', 'wholeWord', 'Parola intera'),
-            optBtn('regex', 'regex', 'Espressione regolare'),
+            optBtn('caseSensitive', 'caseSensitive', t('Maiuscole/minuscole')),
+            optBtn('wholeWord', 'wholeWord', t('Parola intera')),
+            optBtn('regex', 'regex', t('Espressione regolare')),
             this.count,
-            iconBtn('arrowUp', 'Precedente (Maiusc+Invio)', () => this.step(-1)),
-            iconBtn('arrowDown', 'Successivo (Invio)', () => this.step(1)),
-            iconBtn('close', 'Chiudi (Esc)', () => this.close()),
+            iconBtn('arrowUp', t('Precedente ({key})', { key: kbd('Maiusc+Invio') }), () => this.step(-1)),
+            iconBtn('arrowDown', t('Successivo ({key})', { key: kbd('Invio') }), () => this.step(1)),
+            iconBtn('close', t('Chiudi ({key})', { key: kbd('Esc') }), () => this.close()),
           ),
           this.replaceRow,
         ),
@@ -87,7 +88,7 @@ export class FindBar {
   setReplaceVisible(on) {
     this.replaceRow.hidden = !on
     this.toggleReplaceBtn.classList.toggle('is-open', on)
-    this.toggleReplaceBtn.title = on ? 'Nascondi sostituzione' : 'Mostra sostituzione'
+    this.toggleReplaceBtn.title = on ? t('Nascondi sostituzione') : t('Mostra sostituzione')
   }
 
   open({ replace = false } = {}) {
@@ -113,8 +114,8 @@ export class FindBar {
 
   show(info) {
     if (!this.findIn.value) this.count.textContent = ''
-    else if (!info || !info.count) this.count.textContent = 'Nessun risultato'
-    else this.count.textContent = `${info.current >= 0 ? info.current + 1 : '–'} di ${info.count}`
+    else if (!info || !info.count) this.count.textContent = t('Nessun risultato')
+    else this.count.textContent = t('{current} di {count}', { current: info.current >= 0 ? info.current + 1 : '–', count: info.count })
     this.findIn.classList.toggle('no-results', !!this.findIn.value && (!info || !info.count))
   }
 
@@ -137,6 +138,6 @@ export class FindBar {
     if (this.app.readOnly || !this.findIn.value) return
     const res = this.app.editor().replaceAll(this.replaceIn.value)
     this.show(res)
-    if (res && res.replaced) this.app.toast(`${res.replaced} sostituzioni eseguite`)
+    if (res && res.replaced) this.app.toast(tn('{n} sostituzione eseguita', '{n} sostituzioni eseguite', res.replaced))
   }
 }

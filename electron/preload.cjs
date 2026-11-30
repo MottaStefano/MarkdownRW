@@ -8,7 +8,17 @@ const on = (channel, cb) => {
   return () => ipcRenderer.removeListener(channel, handler)
 }
 
+let language = 'it'
+try {
+  language = ipcRenderer.sendSync('app:language') || 'it'
+} catch {
+  /* ignore */
+}
+
 contextBridge.exposeInMainWorld('mdrw', {
+  // interface language, fixed for the lifetime of the page (see src/i18n/i18n.js)
+  language,
+  onLanguageChanged: (cb) => on('app:language', cb),
   getInitialDocument: () => ipcRenderer.invoke('doc:initial'),
   openDialog: (opts) => ipcRenderer.invoke('doc:open-dialog', opts || {}),
   openPath: (p, opts) => ipcRenderer.invoke('doc:open-path', p, opts || {}),
@@ -20,6 +30,7 @@ contextBridge.exposeInMainWorld('mdrw', {
   clearRecovery: (id) => ipcRenderer.send('recovery:clear', id),
   newWindow: (arg) => ipcRenderer.invoke('win:new', arg || null),
   closeWindow: () => ipcRenderer.send('win:close-confirmed'),
+  reloadWindow: () => ipcRenderer.send('win:reload'),
   exportPdf: (job) => ipcRenderer.invoke('pdf:export', job),
   printDoc: (job) => ipcRenderer.invoke('pdf:print', job),
   exportHtml: (payload) => ipcRenderer.invoke('html:export', payload),

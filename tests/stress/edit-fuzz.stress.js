@@ -321,7 +321,7 @@ function checkDocument(w) {
 
 const docs = []
 for (const f of fs.readdirSync(path.join(__dirname, '..', 'fixtures'))) docs.push(path.join(__dirname, '..', 'fixtures', f))
-docs.push(path.join(__dirname, '..', '..', 'docs', 'Guida.md'))
+docs.push(path.join(__dirname, '..', '..', 'docs', 'guide', 'it.md'))
 {
   const all = corpusFiles().filter((f) => {
     try {

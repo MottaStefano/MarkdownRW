@@ -11,6 +11,7 @@ import { mathPlugin } from './plugins/math.js'
 import { alertsPlugin, taskListPlugin, anchorsPlugin, sourceLinePlugin } from './plugins/render-extras.js'
 import { matchFrontMatter } from './parse.js'
 import { resolveAssetUrl } from '../app/assets.js'
+import { t } from '../i18n/i18n.js'
 
 let md = null
 
@@ -179,7 +180,7 @@ export async function renderMermaidInto(el, source, { dark = isDarkTheme() } = {
     el.classList.remove('mermaid-error')
   } catch (err) {
     el.classList.add('mermaid-error')
-    el.textContent = 'Diagramma non valido: ' + String((err && err.message) || err).split('\n')[0]
+    el.textContent = t('Diagramma non valido: {error}', { error: String((err && err.message) || err).split('\n')[0] })
     document.getElementById('d' + id)?.remove()
     document.getElementById(id)?.remove()
   }

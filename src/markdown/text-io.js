@@ -27,7 +27,8 @@ const SPACE = /\s/
 
 /**
  * Words and non-space characters of a text, in one pass (a word starts with a
- * letter or a digit and goes on with letters, digits, apostrophes, "_" and "-").
+ * letter or a digit and goes on with letters, digits, apostrophes, "_" and "-";
+ * a Chinese or Japanese character is a word by itself).
  */
 export function textStats(text) {
   let words = 0
@@ -50,7 +51,12 @@ export function textStats(text) {
       space = !letter && SPACE.test(ch)
     }
     if (!space) chars++
-    if (letter) {
+    if (letter && ((c >= 0x3040 && c <= 0x30ff) || (c >= 0x3400 && c <= 0x9fff) || (c >= 0xf900 && c <= 0xfaff))) {
+      // Chinese and Japanese are written without spaces: as in Word, every
+      // ideograph (or kana) is one word
+      words++
+      inWord = false
+    } else if (letter) {
       if (!inWord) words++
       inWord = true
     } else if (!(inWord && (c === 39 || c === 0x2019 || c === 95 || c === 45))) {

@@ -10,6 +10,7 @@ import { PageDecorations } from './pages.js'
 import { markdownToDoc } from '../markdown/parse.js'
 import { docToMarkdown, docToMarkdownWithMap, serializeFragment } from '../markdown/serialize.js'
 import { markdownToPlainText } from '../markdown/text-io.js'
+import { t } from '../i18n/i18n.js'
 
 const MARKDOWN_HINT = /(^|\n)\s{0,3}(#{1,6}\s|[-*+]\s|\d{1,9}[.)]\s|>\s?|```|~~~|\|.*\|\s*$|\$\$)|\*\*[^*\n]+\*\*|__[^_\n]+__|\[[^\]\n]+\]\([^)\n]+\)|!\[[^\]\n]*\]\(|`[^`\n]+`|~~[^~\n]+~~/
 
@@ -53,7 +54,7 @@ export class WysiwygEditor {
             rawEditDone: () => hooks.onChange?.(),
             applyRawEdit: (pos, node, value) => this.applyRawEdit(pos, node, value),
           }),
-          placeholder: 'Scrivi qui…  Usa la barra in alto per titoli, grassetto, elenchi, tabelle, formule e simboli.',
+          placeholder: t('Scrivi qui…  Usa la barra in alto per titoli, grassetto, elenchi, tabelle, formule e simboli.'),
         }),
         SearchExtension,
         PageDecorations,

@@ -1,14 +1,15 @@
 // Node views for the visual editor (DOM only, created when the editor mounts).
 import { renderMarkdown, enhance, renderKatex, renderMermaidInto, sanitize } from '../markdown/render.js'
 import { ALERT_ICONS, ALERT_LABELS } from '../markdown/plugins/render-extras.js'
+import { t, kbd } from '../i18n/i18n.js'
 
 const RAW_LABELS = {
   html: 'HTML',
-  comment: 'Commento',
-  pagebreak: 'Interruzione di pagina',
-  footnote: 'Nota a piè di pagina',
-  frontmatter: 'Intestazione YAML (front matter)',
-  refdef: 'Definizioni di link',
+  comment: t('Commento'),
+  pagebreak: t('Interruzione di pagina'),
+  footnote: t('Nota a piè di pagina'),
+  frontmatter: t('Intestazione YAML (front matter)'),
+  refdef: t('Definizioni di link'),
   unknown: 'Markdown',
 }
 
@@ -59,14 +60,14 @@ function codeBlockView(hooks) {
     const header = el('div', 'md-codeblock-header')
     header.contentEditable = 'false'
     const input = el('input', 'md-codeblock-lang')
-    input.placeholder = 'linguaggio'
-    input.title = 'Linguaggio del codice (per la colorazione)'
+    input.placeholder = t('linguaggio')
+    input.title = t('Linguaggio del codice (per la colorazione)')
     input.setAttribute('list', 'md-languages')
     input.spellcheck = false
     input.value = node.attrs.language || ''
-    const copy = el('button', 'md-codeblock-copy', 'Copia')
+    const copy = el('button', 'md-codeblock-copy', t('Copia'))
     copy.type = 'button'
-    copy.title = 'Copia il codice negli appunti'
+    copy.title = t('Copia il codice negli appunti')
     header.append(input, copy)
     const pre = el('pre')
     const code = el('code')
@@ -101,8 +102,8 @@ function codeBlockView(hooks) {
     })
     copy.addEventListener('click', () => {
       navigator.clipboard?.writeText(current.textContent)
-      copy.textContent = 'Copiato'
-      setTimeout(() => (copy.textContent = 'Copia'), 1200)
+      copy.textContent = t('Copiato')
+      setTimeout(() => (copy.textContent = t('Copia')), 1200)
     })
 
     let lastSource = null
@@ -112,7 +113,7 @@ function codeBlockView(hooks) {
         if (current.textContent !== lastSource) {
           lastSource = current.textContent
           if (lastSource.trim()) renderMermaidInto(preview, lastSource)
-          else preview.textContent = 'Scrivi il diagramma Mermaid qui sopra'
+          else preview.textContent = t('Scrivi il diagramma Mermaid qui sopra')
         }
       } else if (!preview.hidden) {
         preview.hidden = true
@@ -155,11 +156,11 @@ function mathView(display, hooks) {
     let current = node
     const dom = el(display ? 'div' : 'span', display ? 'md-math-block' : 'md-math-inline')
     dom.contentEditable = 'false'
-    dom.title = 'Formula LaTeX: doppio clic per modificare'
+    dom.title = t('Formula LaTeX: doppio clic per modificare')
     const render = () => {
       const tex = current.attrs.latex || ''
       if (!tex.trim()) {
-        dom.textContent = display ? 'Formula vuota (doppio clic per scriverla)' : '∅'
+        dom.textContent = display ? t('Formula vuota (doppio clic per scriverla)') : '∅'
         dom.classList.add('is-empty')
       } else {
         dom.classList.remove('is-empty')
@@ -234,14 +235,14 @@ function rawView(hooks) {
       // not on paper: the page view shows only a mark for it (styles/pages.css)
       dom.classList.toggle('is-meta', kind === 'comment' || kind === 'refdef' || kind === 'pagebreak' || kind === 'footnote')
       dom.classList.toggle('is-front', kind === 'frontmatter')
-      badge.textContent = (RAW_LABELS[kind] || 'Blocco') + ' — doppio clic per modificare'
+      badge.textContent = t('{label} — doppio clic per modificare', { label: RAW_LABELS[kind] || t('Blocco') })
       body.innerHTML = ''
       if (kind === 'frontmatter' || kind === 'refdef') {
         body.appendChild(el('pre', 'md-raw-pre', src))
       } else if (kind === 'comment') {
         body.textContent = src.replace(/^<!--\s*/, '').replace(/\s*-->$/, '')
       } else if (kind === 'pagebreak') {
-        body.textContent = 'Interruzione di pagina'
+        body.textContent = t('Interruzione di pagina')
       } else if (kind === 'footnote') {
         const m = /^\[\^([^\]]+)\]:[ \t]*([\s\S]*)$/.exec(src)
         const label = m ? m[1] : '?'
@@ -261,9 +262,9 @@ function rawView(hooks) {
       ta.value = current.attrs.source || ''
       ta.spellcheck = false
       const bar = el('div', 'md-raw-actions')
-      const ok = el('button', 'btn btn-primary', 'Applica')
-      const cancel = el('button', 'btn', 'Annulla')
-      const hint = el('span', 'md-raw-hint', 'Ctrl+Invio per applicare, Esc per annullare')
+      const ok = el('button', 'btn btn-primary', t('Applica'))
+      const cancel = el('button', 'btn', t('Annulla'))
+      const hint = el('span', 'md-raw-hint', t('{apply} per applicare, {cancel} per annullare', { apply: kbd('Ctrl+Invio'), cancel: kbd('Esc') }))
       ok.type = cancel.type = 'button'
       bar.append(hint, cancel, ok)
       body.hidden = true

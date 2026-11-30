@@ -16,9 +16,18 @@ import { normalizeText, denormalizeText, textStats, markdownToPlainText } from '
 import { setDocumentBase, getDocumentBase, resolveAssetUrl, resolveLocalPath, isWebUrl } from './assets.js'
 import { renderMarkdown, enhance, waitForImages } from '../markdown/render.js'
 import { slugify } from '../markdown/plugins/render-extras.js'
+import { t, tn, kbd, locale, language } from '../i18n/i18n.js'
 import githubLightCss from 'github-markdown-css/github-markdown-light.css?inline'
 import contentCss from '../styles/content.css?inline'
-import guideText from '../../docs/Guida.md?raw'
+import guideIt from '../../docs/guide/it.md?raw'
+import guideEn from '../../docs/guide/en.md?raw'
+import guideFr from '../../docs/guide/fr.md?raw'
+import guideEs from '../../docs/guide/es.md?raw'
+import guideDe from '../../docs/guide/de.md?raw'
+import guideZh from '../../docs/guide/zh.md?raw'
+
+// the built-in guide, in the interface language
+const guideText = { it: guideIt, en: guideEn, fr: guideFr, es: guideEs, de: guideDe, zh: guideZh }[language()] || guideEn
 
 const DEFAULT_SETTINGS = {
   theme: 'system',
@@ -39,7 +48,8 @@ const DEFAULT_SETTINGS = {
 const HEAVY_BLOCK = 6000 // pieces of one paragraph (see WysiwygEditor.heaviestBlock)
 const PAGED_LIMIT = 2000 // top-level blocks: beyond, the page view would slow down typing
 const MD_EXT = /\.(md|markdown|mdown|mkd|mkdn|mdwn|mdtxt|mdtext|txt)$/i
-const MODE_LABELS = { wysiwyg: 'Impaginato', source: 'Sorgente', split: 'Affiancato' }
+const MODE_LABELS = { wysiwyg: t('Impaginato'), source: t('Sorgente'), split: t('Affiancato') }
+const untitledName = () => t('Senza titolo') + '.md'
 
 const $ = (sel) => document.querySelector(sel)
 
@@ -57,7 +67,7 @@ export class App {
     this.readOnly = false
     this.dirty = false
     this.outlineVisible = false
-    this.doc = { path: null, name: 'Senza titolo.md', eol: '\n', savedEol: '\n', bom: false, encoding: 'utf8', savedText: '' }
+    this.doc = { path: null, name: untitledName(), eol: '\n', savedEol: '\n', bom: false, encoding: 'utf8', savedText: '' }
     this.settings = { ...DEFAULT_SETTINGS }
     this.uiFrame = 0
   }
@@ -83,6 +93,10 @@ export class App {
       status: $('#statusbar'),
       welcome: $('#welcome'),
     }
+    // the static labels of index.html, in the interface language
+    this.els.paneW.setAttribute('aria-label', t('Documento impaginato'))
+    this.els.paneS.setAttribute('aria-label', t('Sorgente Markdown'))
+    this.els.paneP.setAttribute('aria-label', t('Anteprima'))
     const hooks = {
       onChange: () => this.onChange(),
       onSelection: () => this.scheduleUi(),
@@ -116,18 +130,86 @@ export class App {
       if (await this.save()) platform.closeWindow()
     })
 
+    platform.onLanguageChanged(() => this.reloadForLanguage())
+    const reloaded = this.takeReloadState()
+    // (asked also after a reload: it tells the main process the window is ready)
     const initial = await platform.getInitialDocument()
-    if (initial && initial.guide) this.openGuide()
+    if (reloaded) this.restoreReloadState(reloaded)
+    else if (initial && initial.guide) this.openGuide()
     else if (initial && initial.recovered) this.loadRecovered(initial)
     else if (initial) this.loadDocument(initial)
     else if (!isDesktop && new URLSearchParams(location.search).has('guida')) this.openGuide()
-    else this.loadDocument({ path: null, name: 'Senza titolo.md', text: '' })
+    else this.loadDocument({ path: null, name: untitledName(), text: '' })
     this.setOutlineVisible(!!this.settings.showOutline)
     if (isDesktop) {
       setInterval(() => this.flushRecovery(), 20000)
       window.addEventListener('blur', () => this.flushRecovery())
     }
     document.body.classList.add('is-ready')
+  }
+
+  // ================================================================ change of language
+
+  // The interface is built in one language: a new language reloads the page,
+  // which finds the document, its unsaved changes, the view and the position
+  // again (only the undo history is lost).
+  reloadForLanguage() {
+    const state = {
+      doc: { ...this.doc },
+      untitled: !this.doc.path && this.doc.name === untitledName(),
+      text: this.dirty ? this.getMarkdown() : null,
+      mode: this.mode,
+      readOnly: this.readOnly,
+      recoveryId: this.recoveryId,
+      recoveryText: this.recoveryText,
+      scroll: this.captureScroll(),
+      outline: this.outlineVisible,
+    }
+    try {
+      sessionStorage.setItem('mdrw-reload', JSON.stringify(state))
+    } catch {
+      return
+    }
+    platform.reloadWindow()
+  }
+
+  takeReloadState() {
+    try {
+      const raw = sessionStorage.getItem('mdrw-reload')
+      sessionStorage.removeItem('mdrw-reload')
+      return raw ? JSON.parse(raw) : null
+    } catch {
+      return null
+    }
+  }
+
+  restoreReloadState(state) {
+    const d = state.doc
+    // the guide that was not changed comes back in the new language
+    if (d.untitledGuide && state.text == null) return this.openGuide()
+    const name = state.untitled ? untitledName() : d.untitledGuide ? t('Guida a Markdown RW') + '.md' : d.name
+    this.loadDocument({ path: d.path, name, text: d.savedText, untitledGuide: d.untitledGuide })
+    Object.assign(this.doc, d, { name })
+    this.updateEncodingInfo()
+    if (state.recoveryId) {
+      this.recoveryId = state.recoveryId
+      this.recoveryText = state.recoveryText
+    }
+    if (state.text != null) {
+      this.wysiwyg.setMarkdown(state.text)
+      this.source.setText(state.text)
+      this.preview.invalidate()
+      this.setDirty(true)
+    }
+    if (state.mode !== this.mode) this.applyMode(state.mode)
+    this.setReadOnly(!!state.readOnly)
+    this.applyPageView()
+    this.afterChange()
+    this.refreshOutline(true)
+    this.updateTitle()
+    this.updateWelcome()
+    if (!this.doc.path) platform.setDocInfo({ name: this.doc.name })
+    requestAnimationFrame(() => requestAnimationFrame(() => this.restoreScroll(state.scroll)))
   }
 
   // ================================================================ recovery of unsaved changes
@@ -169,10 +251,13 @@ export class App {
     this.refreshOutline(true)
     this.updateWelcome()
     if (!this.dirty) return
-    const when = payload.recovered.savedAt ? new Date(payload.recovered.savedAt).toLocaleString('it-IT') : ''
-    this.showBanner('recovered', `Ho recuperato le modifiche non salvate${when ? ' del ' + when : ''}, dopo una chiusura imprevista.`, [
-      { label: 'Salva', onClick: () => this.save() },
-      { label: 'Scarta le modifiche', onClick: () => this.loadDocument(original) },
+    const when = payload.recovered.savedAt ? new Date(payload.recovered.savedAt).toLocaleString(locale()) : ''
+    const message = when
+      ? t('Ho recuperato le modifiche non salvate del {when}, dopo una chiusura imprevista.', { when })
+      : t('Ho recuperato le modifiche non salvate, dopo una chiusura imprevista.')
+    this.showBanner('recovered', message, [
+      { label: t('Salva'), onClick: () => this.save() },
+      { label: t('Scarta le modifiche'), onClick: () => this.loadDocument(original) },
     ])
     this.flushRecovery()
   }
@@ -202,7 +287,7 @@ export class App {
     const eol = payload.path ? n.eol : '\n'
     this.doc = {
       path: payload.path || null,
-      name: payload.name || basename(payload.path) || 'Senza titolo.md',
+      name: payload.name || basename(payload.path) || untitledName(),
       eol,
       savedEol: eol,
       bom: !!payload.bom || n.bom,
@@ -242,22 +327,26 @@ export class App {
     this.hideBanner('binary')
     this.hideBanner('heavy')
     if (heavy) {
-      this.showBanner('heavy', 'Questo documento contiene un paragrafo di migliaia di righe: è aperto nella vista Sorgente, dove resta fluido.', [
-        { label: 'Ho capito', onClick: () => {} },
+      this.showBanner('heavy', t('Questo documento contiene un paragrafo di migliaia di righe: è aperto nella vista Sorgente, dove resta fluido.'), [
+        { label: t('Ho capito'), onClick: () => {} },
       ])
     }
     if (payload.binary) {
       // a program, an image or another non-text file with a .md name: one key
       // press and a save would ruin it
-      this.showBanner('binary', 'Questo file non sembra un file di testo (contiene dati binari). Per non rovinarlo è aperto in sola lettura.', [
-        { label: 'Modifica comunque', onClick: () => this.setReadOnly(false) },
+      this.showBanner('binary', t('Questo file non sembra un file di testo (contiene dati binari). Per non rovinarlo è aperto in sola lettura.'), [
+        { label: t('Modifica comunque'), onClick: () => this.setReadOnly(false) },
       ])
     }
     if (payload.invalid > 0) {
       this.showBanner(
         'encoding',
-        `Il file non è UTF-8 valido: ${payload.invalid === 1 ? 'un carattere non leggibile è indicato' : payload.invalid + ' caratteri non leggibili sono indicati'} con il simbolo �. Se salvi, il file verrà scritto in UTF-8 corretto con quel simbolo al loro posto.`,
-        [{ label: 'Ho capito', onClick: () => {} }],
+        tn(
+          'Il file non è UTF-8 valido: un carattere non leggibile è indicato con il simbolo �. Se salvi, il file verrà scritto in UTF-8 corretto con quel simbolo al loro posto.',
+          'Il file non è UTF-8 valido: {n} caratteri non leggibili sono indicati con il simbolo �. Se salvi, il file verrà scritto in UTF-8 corretto con quel simbolo al loro posto.',
+          payload.invalid,
+        ),
+        [{ label: t('Ho capito'), onClick: () => {} }],
       )
     }
     if (n.text.trim() === '' && !this.readOnly) requestAnimationFrame(() => this.editor().focus())
@@ -286,8 +375,8 @@ export class App {
       if (!this.defaultStatus) this.defaultStatus = await platform.getDefaultAppStatus()
     }
     const recent = (this.settings.recent || []).slice(0, 8)
-    const action = (ic, label, kbd, fn) =>
-      h('button', { class: 'welcome-action', type: 'button', onclick: fn }, h('span', { html: icon(ic, 18) }), h('span', {}, label), h('span', { class: 'kbd' }, kbd))
+    const action = (ic, label, keys, fn) =>
+      h('button', { class: 'welcome-action', type: 'button', onclick: fn }, h('span', { html: icon(ic, 18) }), h('span', {}, label), h('span', { class: 'kbd' }, keys))
     const dir = (p) => p.replace(/[\\/][^\\/]*$/, '')
     w.innerHTML = ''
     w.append(
@@ -297,14 +386,14 @@ export class App {
         h(
           'div',
           { class: 'welcome-actions' },
-          action('open', 'Apri un file…', 'Ctrl+O', () => this.command('open')),
-          action('help', 'Guida ed esempi', 'F1', () => this.command('guide')),
+          action('open', t('Apri un file…'), kbd('Ctrl+O'), () => this.command('open')),
+          action('help', t('Guida ed esempi'), kbd('F1'), () => this.command('guide')),
         ),
         recent.length
           ? h(
               'div',
               { class: 'welcome-recent' },
-              h('div', { class: 'welcome-title' }, 'File recenti'),
+              h('div', { class: 'welcome-title' }, t('File recenti')),
               ...recent.map((p) =>
                 h(
                   'button',
@@ -319,8 +408,8 @@ export class App {
           ? h(
               'div',
               { class: 'welcome-tip' },
-              h('span', {}, 'Vuoi aprire i file .md con un doppio clic? Imposta Markdown RW come app predefinita.'),
-              h('button', { class: 'btn small', type: 'button', onclick: () => this.command('defaultApp') }, 'Imposta…'),
+              h('span', {}, t('Vuoi aprire i file .md con un doppio clic? Imposta Markdown RW come app predefinita.')),
+              h('button', { class: 'btn small', type: 'button', onclick: () => this.command('defaultApp') }, t('Imposta…')),
             )
           : null,
       ),
@@ -329,7 +418,7 @@ export class App {
 
   async showDefaultAppHelp() {
     if (!isDesktop) {
-      this.toast('Disponibile nell\'app desktop.')
+      this.toast(t('Disponibile nell\'app desktop.'))
       return
     }
     const status = await platform.getDefaultAppStatus()
@@ -338,25 +427,25 @@ export class App {
       'div',
       { class: 'message' },
       status.isDefault
-        ? h('p', {}, '✓ Markdown RW è già l\'app predefinita per i file .md: un doppio clic su un file Markdown lo apre qui.')
-        : h('p', {}, 'Windows lascia scegliere a te il programma predefinito. Il modo più semplice: la prima volta che fai doppio clic su un file .md, Windows chiede quale app usare → scegli Markdown RW e poi "Sempre".'),
-      h('p', {}, 'Oppure, dalle impostazioni di Windows:'),
+        ? h('p', {}, t('✓ Markdown RW è già l\'app predefinita per i file .md: un doppio clic su un file Markdown lo apre qui.'))
+        : h('p', {}, t('Windows lascia scegliere a te il programma predefinito. Il modo più semplice: la prima volta che fai doppio clic su un file .md, Windows chiede quale app usare → scegli Markdown RW e poi "Sempre".')),
+      h('p', {}, t('Oppure, dalle impostazioni di Windows:')),
       h(
         'ol',
         { class: 'steps' },
-        h('li', {}, 'premi "Apri impostazioni": si apre la pagina di Markdown RW in Impostazioni → App → App predefinite;'),
-        h('li', {}, 'fai clic sulla voce .md e scegli Markdown RW;'),
-        h('li', {}, 'se usi anche l\'estensione .markdown, ripeti per quella.'),
+        h('li', {}, t('premi "Apri impostazioni": si apre la pagina di Markdown RW in Impostazioni → App → App predefinite;')),
+        h('li', {}, t('fai clic sulla voce .md e scegli Markdown RW;')),
+        h('li', {}, t('se usi anche l\'estensione .markdown, ripeti per quella.')),
       ),
-      h('p', { class: 'muted' }, 'In alternativa: tasto destro su un file .md → Apri con → Scegli un\'altra app → Markdown RW → Sempre.'),
+      h('p', { class: 'muted' }, t('In alternativa: tasto destro su un file .md → Apri con → Scegli un\'altra app → Markdown RW → Sempre.')),
     )
     const go = await openModal({
-      title: 'Aprire i file .md con Markdown RW',
+      title: t('Aprire i file .md con Markdown RW'),
       width: 520,
       body,
       buttons: [
-        { label: 'Chiudi', value: false },
-        { label: 'Apri impostazioni', primary: true, value: true },
+        { label: t('Chiudi'), value: false },
+        { label: t('Apri impostazioni'), primary: true, value: true },
       ],
     })
     if (go) platform.openDefaultApps()
@@ -387,10 +476,10 @@ export class App {
     platform.setTitle(`${this.dirty ? '● ' : ''}${name} — Markdown RW`)
     this.st.file.innerHTML = ''
     this.st.file.append(
-      h('span', { class: 'sb-dot' + (this.dirty ? ' is-dirty' : ''), title: this.dirty ? 'Modifiche non salvate' : 'Salvato' }),
-      h('span', { class: 'sb-name' }, this.doc.path || name + (this.doc.path ? '' : ' (non salvato)')),
+      h('span', { class: 'sb-dot' + (this.dirty ? ' is-dirty' : ''), title: this.dirty ? t('Modifiche non salvate') : t('Salvato') }),
+      h('span', { class: 'sb-name' }, this.doc.path || t('{name} (non salvato)', { name })),
     )
-    this.st.file.title = this.doc.path ? 'Mostra il file nella cartella' : 'Il documento non è ancora stato salvato'
+    this.st.file.title = this.doc.path ? t('Mostra il file nella cartella') : t('Il documento non è ancora stato salvato')
   }
 
   onChange() {
@@ -432,7 +521,7 @@ export class App {
   updateStats(md = this.getMarkdown()) {
     const plain = this.mode === 'wysiwyg' ? this.wysiwyg.getPlainText() : markdownToPlainText(md)
     const { words, chars } = textStats(plain)
-    this.st.words.textContent = `${words.toLocaleString('it-IT')} parole · ${chars.toLocaleString('it-IT')} caratteri`
+    this.st.words.textContent = `${tn('{n} parola', '{n} parole', words)} · ${tn('{n} carattere', '{n} caratteri', chars)}`
   }
 
   scheduleUi() {
@@ -458,7 +547,7 @@ export class App {
     } else {
       const c = this.source.getCursorInfo()
       this.st.cursor.hidden = false
-      this.st.cursor.textContent = `Riga ${c.line}, col ${c.col}`
+      this.st.cursor.textContent = t('Riga {line}, col {col}', { line: c.line, col: c.col })
     }
     this.updateLinkBubble(st)
   }
@@ -519,7 +608,7 @@ export class App {
 
   format(name, arg) {
     if (this.readOnly) {
-      this.toast('Documento in sola lettura: clicca il lucchetto in basso a destra per modificarlo.')
+      this.toast(t('Documento in sola lettura: clicca il lucchetto in basso a destra per modificarlo.'))
       return
     }
     this.editor().run(name, arg)
@@ -574,12 +663,12 @@ export class App {
   suggestName() {
     if (this.doc.path) return this.doc.name
     const m = /^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/m.exec(this.getMarkdown())
-    const base = (m ? m[1].replace(/[*_`~]|<[^>]+>/g, '') : 'Senza titolo')
+    const base = (m ? m[1].replace(/[*_`~]|<[^>]+>/g, '') : t('Senza titolo'))
       .replace(/[\\/:*?"<>|]+/g, ' ')
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 80)
-    return (base || 'Senza titolo') + '.md'
+    return (base || t('Senza titolo')) + '.md'
   }
 
   baseName() {
@@ -600,7 +689,7 @@ export class App {
     // date and, in a file with mixed line endings, make them all the same).
     // (a file with unreadable bytes is written again on request: saving repairs it)
     if (!as && this.doc.path && !this.dirty && !this.doc.repair) {
-      this.toast('Nessuna modifica da salvare', 1500)
+      this.toast(t('Nessuna modifica da salvare'), 1500)
       return true
     }
     const payload = {
@@ -616,7 +705,7 @@ export class App {
       res = { ok: false, error: String(err.message || err) }
     }
     if (!res || !res.ok) {
-      if (res && res.error) messageDialog({ title: 'Salvataggio non riuscito', message: res.error })
+      if (res && res.error) messageDialog({ title: t('Salvataggio non riuscito'), message: res.error })
       return false
     }
     const pathChanged = res.path && res.path !== this.doc.path
@@ -630,21 +719,21 @@ export class App {
     if (pathChanged) setDocumentBase(this.doc.path)
     this.setDirty(false)
     this.updateTitle()
-    if (res.converted) this.toast('Il file è stato salvato con codifica UTF-8.')
-    else this.toast('Salvato')
+    if (res.converted) this.toast(t('Il file è stato salvato con codifica UTF-8.'))
+    else this.toast(t('Salvato'))
     return true
   }
 
   async confirmDiscard() {
     if (!this.dirty) return true
     const r = await messageDialog({
-      title: 'Modifiche non salvate',
-      message: `Salvare le modifiche a "${this.doc.name}"?`,
-      detail: 'Se non le salvi andranno perse.',
+      title: t('Modifiche non salvate'),
+      message: t('Salvare le modifiche a "{name}"?', { name: this.doc.name }),
+      detail: t('Se non le salvi andranno perse.'),
       buttons: [
-        { label: 'Annulla', value: 'cancel' },
-        { label: 'Non salvare', value: 'discard' },
-        { label: 'Salva', primary: true, value: 'save' },
+        { label: t('Annulla'), value: 'cancel' },
+        { label: t('Non salvare'), value: 'discard' },
+        { label: t('Salva'), primary: true, value: 'save' },
       ],
     })
     if (r === 'save') return this.save()
@@ -654,19 +743,19 @@ export class App {
   async newDocument() {
     if (isDesktop) return platform.newWindow()
     if (!(await this.confirmDiscard())) return
-    this.loadDocument({ path: null, name: 'Senza titolo.md', text: '' })
+    this.loadDocument({ path: null, name: untitledName(), text: '' })
   }
 
   async openDialog() {
     if (!isDesktop && !(await this.confirmDiscard())) return
     const res = await platform.openDialog({ reuse: this.isReusable() })
-    if (res && res.error) messageDialog({ title: 'Impossibile aprire il file', message: res.error })
+    if (res && res.error) messageDialog({ title: t('Impossibile aprire il file'), message: res.error })
     else if (res && res.text != null) this.openPayload(res)
   }
 
   async openPath(p) {
     const res = await platform.openPath(p, { reuse: this.isReusable() })
-    if (res && res.error) messageDialog({ title: 'Impossibile aprire il file', message: res.error })
+    if (res && res.error) messageDialog({ title: t('Impossibile aprire il file'), message: res.error })
     else if (res && res.text != null) this.openPayload(res)
   }
 
@@ -683,11 +772,11 @@ export class App {
     this.refreshDirty()
     if (this.dirty) {
       const r = await messageDialog({
-        title: 'Ricarica dal disco',
-        message: 'Ricaricare il file? Le modifiche non salvate andranno perse.',
+        title: t('Ricarica dal disco'),
+        message: t('Ricaricare il file? Le modifiche non salvate andranno perse.'),
         buttons: [
-          { label: 'Annulla', value: false },
-          { label: 'Ricarica', primary: true, value: true },
+          { label: t('Annulla'), value: false },
+          { label: t('Ricarica'), primary: true, value: true },
         ],
       })
       if (!r) return
@@ -705,15 +794,15 @@ export class App {
     else this.refreshDirty()
     if (!this.dirty) {
       this.loadDocument({ ...payload, path: this.doc.path, name: this.doc.name }, { keepView: true })
-      this.toast('Il file è stato aggiornato perché modificato da un altro programma.')
+      this.toast(t('Il file è stato aggiornato perché modificato da un altro programma.'))
       return
     }
     this.showBanner(
       'external',
-      'Il file è stato modificato da un altro programma.',
+      t('Il file è stato modificato da un altro programma.'),
       [
-        { label: 'Ricarica (perdi le tue modifiche)', onClick: () => this.loadDocument({ ...payload, path: this.doc.path, name: this.doc.name }, { keepView: true }) },
-        { label: 'Mantieni le mie modifiche', onClick: () => {} },
+        { label: t('Ricarica (perdi le tue modifiche)'), onClick: () => this.loadDocument({ ...payload, path: this.doc.path, name: this.doc.name }, { keepView: true }) },
+        { label: t('Mantieni le mie modifiche'), onClick: () => {} },
       ],
     )
   }
@@ -721,7 +810,7 @@ export class App {
   async dropFiles(files) {
     for (const f of files) {
       if (!MD_EXT.test(f.name)) {
-        this.toast(`"${f.name}" non è un file Markdown.`)
+        this.toast(t('"{name}" non è un file Markdown.', { name: f.name }))
         continue
       }
       if (isDesktop) {
@@ -737,15 +826,15 @@ export class App {
   async ensureSavedForAssets() {
     if (this.doc.path) return true
     if (!isDesktop) {
-      this.toast('Nella versione web le immagini vanno inserite con un indirizzo (pulsante Immagine).')
+      this.toast(t('Nella versione web le immagini vanno inserite con un indirizzo (pulsante Immagine).'))
       return false
     }
     const r = await messageDialog({
-      title: 'Salva il documento',
-      message: 'Per aggiungere immagini il documento deve prima essere salvato: le immagini vengono copiate in una cartella accanto al file.',
+      title: t('Salva il documento'),
+      message: t('Per aggiungere immagini il documento deve prima essere salvato: le immagini vengono copiate in una cartella accanto al file.'),
       buttons: [
-        { label: 'Annulla', value: false },
-        { label: 'Salva…', primary: true, value: true },
+        { label: t('Annulla'), value: false },
+        { label: t('Salva…'), primary: true, value: true },
       ],
     })
     return r ? this.save() : false
@@ -756,8 +845,8 @@ export class App {
     const bytes = new Uint8Array(await file.arrayBuffer())
     const ext = (file.type.split('/')[1] || 'png').replace('jpeg', 'jpg').replace('svg+xml', 'svg').replace(/[^a-z0-9]/gi, '')
     const res = await platform.savePastedImage({ bytes, ext, folder: this.settings.imageFolder })
-    if (res && res.error) messageDialog({ title: 'Immagine non salvata', message: res.error })
-    if (res && res.relPath) this.toast(`Immagine salvata in ${res.relPath}`)
+    if (res && res.error) messageDialog({ title: t('Immagine non salvata'), message: res.error })
+    if (res && res.relPath) this.toast(t('Immagine salvata in {path}', { path: res.relPath }))
     return res ? res.relPath : null
   }
 
@@ -771,7 +860,7 @@ export class App {
   }
 
   openGuide() {
-    const payload = { path: null, name: 'Guida a Markdown RW.md', text: guideText, untitledGuide: true }
+    const payload = { path: null, name: t('Guida a Markdown RW') + '.md', text: guideText, untitledGuide: true }
     if (isDesktop && !this.isReusable()) return platform.newWindow({ guide: true })
     this.loadDocument(payload)
   }
@@ -788,7 +877,7 @@ export class App {
       return platform.openLocal(local)
     }
     if (!this.doc.path && !/^[a-z][a-z0-9+.-]*:/i.test(href)) {
-      this.toast('Salva il documento per poter aprire i link relativi.')
+      this.toast(t('Salva il documento per poter aprire i link relativi.'))
       return
     }
     platform.openExternal(href)
@@ -804,7 +893,7 @@ export class App {
       if (n) slug += '-' + n
       if (slug === id || slug === slugify(id)) return this.revealHeading(item)
     }
-    this.toast(`Sezione "#${id}" non trovata`)
+    this.toast(t('Sezione "#{id}" non trovata', { id }))
   }
 
   revealHeading(item) {
@@ -850,11 +939,11 @@ export class App {
     this.applyPageView()
     const job = this.printJob(options)
     if (!isDesktop) return this.printInBrowser(job)
-    this.setBusy('Creazione del PDF…')
+    this.setBusy(t('Creazione del PDF…'))
     try {
       const res = await platform.exportPdf(job)
-      if (res && res.ok) this.toast('PDF salvato: ' + res.path, 5000)
-      else if (res && res.error) messageDialog({ title: 'Esportazione non riuscita', message: res.error })
+      if (res && res.ok) this.toast(t('PDF salvato: {path}', { path: res.path }), 5000)
+      else if (res && res.error) messageDialog({ title: t('Esportazione non riuscita'), message: res.error })
     } finally {
       this.setBusy(null)
     }
@@ -862,14 +951,14 @@ export class App {
 
   async print() {
     if (!isDesktop) return this.printInBrowser(this.printJob(this.settings.pdf))
-    const options = await pdfDialog(this.settings.pdf, { title: 'Stampa', confirmLabel: 'Stampa…' })
+    const options = await pdfDialog(this.settings.pdf, { title: t('Stampa'), confirmLabel: t('Stampa…') })
     if (!options) return
     this.updateSettings({ pdf: options }, { silent: true })
     this.applyPageView()
-    this.setBusy('Preparazione della stampa…')
+    this.setBusy(t('Preparazione della stampa…'))
     try {
       const res = await platform.printDoc(this.printJob(options))
-      if (res && res.error) messageDialog({ title: 'Stampa non riuscita', message: res.error })
+      if (res && res.error) messageDialog({ title: t('Stampa non riuscita'), message: res.error })
     } finally {
       this.setBusy(null)
     }
@@ -883,7 +972,7 @@ export class App {
     const styles = [...document.querySelectorAll('style, link[rel="stylesheet"]')].map((n) => n.outerHTML).join('\n')
     doc.open()
     doc.write(
-      `<!doctype html><html lang="it" data-theme="light"><head><meta charset="utf-8"><title>${escapeHtml(job.title)}</title>${styles}` +
+      `<!doctype html><html lang="${language()}" data-theme="light"><head><meta charset="utf-8"><title>${escapeHtml(job.title)}</title>${styles}` +
         `<style>@page{size:${g.width}mm ${g.height}mm;margin:${g.margins.top}mm ${g.margins.right}mm ${g.margins.bottom}mm ${g.margins.left}mm}</style></head>` +
         `<body class="print-body font-${job.options.font}" style="--print-font-size:${job.options.fontSize}pt"><article class="markdown-body"></article></body></html>`,
     )
@@ -916,7 +1005,7 @@ export class App {
     const hasMath = !!box.querySelector('.katex')
     const title = this.docTitle()
     const html = `<!doctype html>
-<html lang="it">
+<html lang="${language()}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -937,8 +1026,8 @@ ${box.innerHTML}
 </html>
 `
     const res = await platform.exportHtml({ html, suggestedName: this.baseName() + '.html' })
-    if (res && res.ok && res.path) this.toast('HTML salvato: ' + res.path, 5000)
-    else if (res && res.error) messageDialog({ title: 'Esportazione non riuscita', message: res.error })
+    if (res && res.ok && res.path) this.toast(t('HTML salvato: {path}', { path: res.path }), 5000)
+    else if (res && res.error) messageDialog({ title: t('Esportazione non riuscita'), message: res.error })
   }
 
   async copyHtml() {
@@ -951,9 +1040,9 @@ ${box.innerHTML}
           'text/plain': new Blob([this.getMarkdown()], { type: 'text/plain' }),
         }),
       ])
-      this.toast('Documento copiato: puoi incollarlo in Word, Outlook o in una e-mail.')
+      this.toast(t('Documento copiato: puoi incollarlo in Word, Outlook o in una e-mail.'))
     } catch (err) {
-      messageDialog({ title: 'Copia non riuscita', message: String(err.message || err) })
+      messageDialog({ title: t('Copia non riuscita'), message: String(err.message || err) })
     }
   }
 
@@ -976,7 +1065,8 @@ ${box.innerHTML}
     platform.setNativeTheme(s.theme)
     if (this.st) {
       this.st.theme.innerHTML = icon(dark ? 'sun' : 'moon', 14)
-      this.st.theme.title = `Passa al tema ${dark ? 'chiaro' : 'scuro'} (Ctrl+Maiusc+D)`
+      const key = kbd('Ctrl+Maiusc+D')
+      this.st.theme.title = dark ? t('Passa al tema chiaro ({key})', { key }) : t('Passa al tema scuro ({key})', { key })
       this.st.theme.setAttribute('aria-label', this.st.theme.title)
     }
     this.applyPageView()
@@ -1001,7 +1091,7 @@ ${box.innerHTML}
     if (i < 0) i = steps.length - 1
     const next = delta === 0 ? 100 : steps[Math.max(0, Math.min(steps.length - 1, i + (delta > 0 ? 1 : -1)))]
     this.updateSettings({ zoom: next })
-    this.toast(this.pages.enabled && this.mode === 'wysiwyg' ? `Pagina al ${next}%` : `Testo al ${next}%`, 1200)
+    this.toast(this.pages.enabled && this.mode === 'wysiwyg' ? t('Pagina al {n}%', { n: next }) : t('Testo al {n}%', { n: next }), 1200)
   }
 
   toggleTheme() {
@@ -1027,7 +1117,7 @@ ${box.innerHTML}
   }
 
   warnPagesTooLong() {
-    if (this.pagesTooLong && this.mode === 'wysiwyg') this.toast('Documento molto lungo: la vista a pagine non è disponibile, resta la vista continua.', 5000)
+    if (this.pagesTooLong && this.mode === 'wysiwyg') this.toast(t('Documento molto lungo: la vista a pagine non è disponibile, resta la vista continua.'), 5000)
   }
 
   async togglePages() {
@@ -1040,7 +1130,7 @@ ${box.innerHTML}
   }
 
   async pageSetup() {
-    const options = await pdfDialog(this.settings.pdf, { title: 'Imposta pagina', confirmLabel: 'Applica' })
+    const options = await pdfDialog(this.settings.pdf, { title: t('Imposta pagina'), confirmLabel: t('Applica') })
     if (!options) return this.editor().focus()
     const top = this.wysiwyg.getTopBlockIndex()
     await this.updateSettings({ pdf: options })
@@ -1063,9 +1153,12 @@ ${box.innerHTML}
     const b = this.st.pages
     b.classList.toggle('is-active', wanted)
     b.setAttribute('aria-pressed', wanted ? 'true' : 'false')
-    const label = shown ? `Pagina ${this.pages.pageInView()} di ${this.pages.count}` : 'Pagine'
+    const label = shown ? t('Pagina {n} di {m}', { n: this.pages.pageInView(), m: this.pages.count }) : t('Pagine')
     if (b.lastChild.textContent !== label) b.lastChild.textContent = label
-    b.title = wanted ? 'Vista a pagine attiva: clic per tornare alla vista continua (Ctrl+Maiusc+P)' : 'Vista a pagine: mostra i fogli come nel PDF (Ctrl+Maiusc+P)'
+    const key = kbd('Ctrl+Maiusc+P')
+    b.title = wanted
+      ? t('Vista a pagine attiva: clic per tornare alla vista continua ({key})', { key })
+      : t('Vista a pagine: mostra i fogli come nel PDF ({key})', { key })
     this.st.paper.hidden = !shown
     if (shown) this.st.paper.textContent = this.pages.geometry.label
   }
@@ -1075,14 +1168,14 @@ ${box.innerHTML}
     this.wysiwyg.setEditable(!on)
     this.source.setEditable(!on)
     document.body.classList.toggle('is-readonly', on)
-    this.st.lock.innerHTML = icon(on ? 'lock' : 'unlock', 14) + `<span>${on ? 'Sola lettura' : 'Modifica'}</span>`
-    this.st.lock.title = on ? 'Il documento è in sola lettura: clic per abilitare la modifica' : 'Clic per bloccare le modifiche (sola lettura)'
+    this.st.lock.innerHTML = icon(on ? 'lock' : 'unlock', 14) + `<span>${escapeHtml(on ? t('Sola lettura') : t('Modifica'))}</span>`
+    this.st.lock.title = on ? t('Il documento è in sola lettura: clic per abilitare la modifica') : t('Clic per bloccare le modifiche (sola lettura)')
     this.scheduleUi()
   }
 
   toggleReadOnly() {
     this.setReadOnly(!this.readOnly)
-    this.toast(this.readOnly ? 'Sola lettura attiva' : 'Modifica abilitata', 1500)
+    this.toast(this.readOnly ? t('Sola lettura attiva') : t('Modifica abilitata'), 1500)
   }
 
   toggleEol() {
@@ -1109,18 +1202,18 @@ ${box.innerHTML}
       words: h('span', { class: 'sb-item' }),
       cursor: h('span', { class: 'sb-item' }),
       mode: h('span', { class: 'sb-item sb-mode' }),
-      enc: h('span', { class: 'sb-item', title: 'Codifica del file' }),
-      eol: h('button', { class: 'sb-item', type: 'button', title: 'Fine riga del file (clic per cambiare tra Windows CRLF e Unix LF)', onclick: () => this.toggleEol() }),
+      enc: h('span', { class: 'sb-item', title: t('Codifica del file') }),
+      eol: h('button', { class: 'sb-item', type: 'button', title: t('Fine riga del file (clic per cambiare tra Windows CRLF e Unix LF)'), onclick: () => this.toggleEol() }),
       lock: h('button', { class: 'sb-item sb-lock', type: 'button', onclick: () => this.toggleReadOnly() }),
-      pages: h('button', { class: 'sb-item sb-pages', type: 'button', onclick: () => this.command('togglePages'), html: icon('pages', 14) + '<span>Pagine</span>' }),
-      paper: h('button', { class: 'sb-item', type: 'button', hidden: true, title: 'Formato, margini e carattere della pagina (gli stessi del PDF): clic per cambiarli', onclick: () => this.command('pageSetup') }),
+      pages: h('button', { class: 'sb-item sb-pages', type: 'button', onclick: () => this.command('togglePages'), html: icon('pages', 14) + `<span>${escapeHtml(t('Pagine'))}</span>` }),
+      paper: h('button', { class: 'sb-item', type: 'button', hidden: true, title: t('Formato, margini e carattere della pagina (gli stessi del PDF): clic per cambiarli'), onclick: () => this.command('pageSetup') }),
       theme: h('button', { class: 'sb-item sb-theme', type: 'button', onclick: () => this.command('toggleTheme') }),
     }
     s.append(
       this.st.file, h('span', { class: 'sb-spacer' }), this.st.busy, this.st.words, this.st.cursor, this.st.pages, this.st.paper,
       this.st.mode, this.st.enc, this.st.eol, this.st.lock, this.st.theme,
     )
-    this.st.lock.innerHTML = icon('unlock', 14) + '<span>Modifica</span>'
+    this.st.lock.innerHTML = icon('unlock', 14) + `<span>${escapeHtml(t('Modifica'))}</span>`
     this.updateEncodingInfo()
   }
 
@@ -1201,15 +1294,15 @@ ${box.innerHTML}
       x.addEventListener('click', fn)
       return x
     }
-    const url = h('button', { class: 'bubble-url', type: 'button', title: 'Apri il link (oppure Ctrl+clic sul testo)' }, href || '(vuoto)')
+    const url = h('button', { class: 'bubble-url', type: 'button', title: t('Apri il link (oppure {key}+clic sul testo)', { key: kbd('Ctrl') }) }, href || t('(vuoto)'))
     url.addEventListener('mousedown', keep)
     url.addEventListener('click', () => this.openLink(href))
     b.append(
       h('span', { class: 'bubble-icon', html: icon('link', 14) }),
       url,
-      btn('external', 'Apri', () => this.openLink(href)),
-      this.readOnly ? null : btn('pencil', 'Modifica link', () => this.insertLink()),
-      this.readOnly ? null : btn('unlink', 'Rimuovi link', () => this.format('unlink')),
+      btn('external', t('Apri'), () => this.openLink(href)),
+      this.readOnly ? null : btn('pencil', t('Modifica link'), () => this.insertLink()),
+      this.readOnly ? null : btn('unlink', t('Rimuovi link'), () => this.format('unlink')),
     )
     b.hidden = false
     const w = b.offsetWidth

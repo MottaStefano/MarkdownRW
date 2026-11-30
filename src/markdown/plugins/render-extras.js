@@ -1,15 +1,16 @@
 // markdown-it plugins used by the GitHub-like renderer (preview, PDF, HTML export).
+import { t } from '../../i18n/i18n.js'
 
 // ---------------------------------------------------------------- alerts  > [!NOTE]
 
 export const ALERT_TYPES = ['note', 'tip', 'important', 'warning', 'caution']
 
 export const ALERT_LABELS = {
-  note: 'Nota',
-  tip: 'Suggerimento',
-  important: 'Importante',
-  warning: 'Attenzione',
-  caution: 'Cautela',
+  note: t('Nota'),
+  tip: t('Suggerimento'),
+  important: t('Importante'),
+  warning: t('Attenzione'),
+  caution: t('Cautela'),
 }
 
 const icon = (body) =>

@@ -1,4 +1,6 @@
 // Platform layer: Electron (window.mdrw from the preload script) or a browser fallback.
+import { t } from '../i18n/i18n.js'
+
 const api = typeof window !== 'undefined' ? window.mdrw : null
 
 export const isDesktop = !!api
@@ -64,7 +66,7 @@ const web = {
     return web.saveAs(payload)
   },
   async saveAs(payload) {
-    const name = payload.suggestedName || 'documento.md'
+    const name = payload.suggestedName || t('documento') + '.md'
     try {
       if (window.showSaveFilePicker) {
         const handle = await window.showSaveFilePicker({
@@ -97,7 +99,7 @@ const web = {
     return { ok: false, web: true }
   },
   async exportHtml({ html, suggestedName }) {
-    download(suggestedName || 'documento.html', html, 'text/html')
+    download(suggestedName || t('documento') + '.html', html, 'text/html')
     return { ok: true }
   },
   async pickImage() {
@@ -147,6 +149,10 @@ const web = {
   onOpenDocument() {},
   onExternalChange() {},
   onSaveAndClose() {},
+  onLanguageChanged() {},
+  reloadWindow() {
+    location.reload()
+  },
   closeWindow() {
     window.close()
   },
@@ -185,6 +191,8 @@ const desktop = api && {
   onOpenDocument: (cb) => api.onOpenDocument(cb),
   onExternalChange: (cb) => api.onExternalChange(cb),
   onSaveAndClose: (cb) => api.onSaveAndClose(cb),
+  onLanguageChanged: (cb) => api.onLanguageChanged(cb),
+  reloadWindow: () => api.reloadWindow(),
   closeWindow: () => api.closeWindow(),
   setNativeTheme: (t) => api.setNativeTheme(t),
 }

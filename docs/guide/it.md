@@ -134,6 +134,10 @@ Formato, orientamento, margini e carattere sono quelli dell'esportazione PDF: si
 
 Il pulsante con il sole o la luna in fondo a destra (oppure `Ctrl+Maiusc+D`) passa dal tema chiaro a quello scuro e viceversa; **Visualizza → Tema** permette anche di seguire il tema di Windows. Il PDF è sempre su fondo bianco.
 
+## Lingua
+
+Markdown RW parla italiano, inglese, francese, spagnolo, tedesco e cinese. All'inizio usa la lingua di Windows; per cambiarla scegli **Visualizza → Lingua** oppure **File → Impostazioni…**. Le finestre aperte passano subito alla nuova lingua senza perdere il documento né le modifiche non salvate. La lingua dei menu non cambia quella dei tuoi documenti né quella del correttore ortografico.
+
 ## Fedeltà al file originale
 
 Quando salvi, le parti del documento che non hai toccato vengono riscritte **identiche** all'originale: Markdown RW rigenera solo i blocchi modificati, e li rilegge per controllare che dicano quello che vedi. Codifica, fine riga (CRLF/LF) e righe vuote vengono conservati.

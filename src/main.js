@@ -10,6 +10,9 @@ import { markdownToDoc } from './markdown/parse.js'
 import { docToMarkdown } from './markdown/serialize.js'
 import { fingerprint } from './markdown/fingerprint.js'
 import { renderMarkdown, enhance, waitForImages } from './markdown/render.js'
+import { t, language } from './i18n/i18n.js'
+
+document.documentElement.lang = language()
 
 // GitHub styles for both themes, switched by <html data-theme>. :where() keeps
 // the original specificity so our own overrides still apply.
@@ -26,6 +29,6 @@ app.init().catch((err) => {
   console.error(err)
   const pre = document.createElement('pre')
   pre.className = 'fatal-error'
-  pre.textContent = 'Errore all\'avvio: ' + (err && err.stack ? err.stack : err)
+  pre.textContent = t('Errore all\'avvio: {error}', { error: err && err.stack ? err.stack : err })
   document.body.prepend(pre)
 })

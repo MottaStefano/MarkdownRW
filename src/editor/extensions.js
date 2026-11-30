@@ -5,6 +5,7 @@
 import { Node, Mark, Extension, InputRule } from '@tiptap/core'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import emojiNames from 'markdown-it-emoji/lib/data/full.mjs'
+import { t } from '../i18n/i18n.js'
 import { Document } from '@tiptap/extension-document'
 import { Paragraph } from '@tiptap/extension-paragraph'
 import { Text } from '@tiptap/extension-text'
@@ -277,7 +278,7 @@ const FootnoteRef = Node.create({
   renderHTML({ node }) {
     return [
       'sup',
-      { class: 'md-fnref', 'data-footnote': node.attrs.label, title: 'Nota ' + node.attrs.label },
+      { class: 'md-fnref', 'data-footnote': node.attrs.label, title: t('Nota {label}', { label: node.attrs.label }) },
       `[${node.attrs.label}]`,
     ]
   },
@@ -567,6 +568,6 @@ export function createExtensions(opts = {}) {
     Dropcursor.configure({ width: 2 }),
     Gapcursor,
     TrailingNode,
-    Placeholder.configure({ placeholder: opts.placeholder || 'Scrivi qui…' }),
+    Placeholder.configure({ placeholder: opts.placeholder || t('Scrivi qui…') }),
   ]
 }

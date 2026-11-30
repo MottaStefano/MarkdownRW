@@ -73,6 +73,8 @@ describe('difficult files', () => {
   it('counts words and characters as the status bar shows them', () => {
     expect(textStats("L'albero è alto 12 metri: snake_case, e-mail.")).toEqual({ words: 7, chars: 39 })
     expect(textStats('')).toEqual({ words: 0, chars: 0 })
+    // Chinese: one word per character, as Word counts them
+    expect(textStats('欢迎使用 Markdown RW。')).toEqual({ words: 6, chars: 15 })
   })
 })
 

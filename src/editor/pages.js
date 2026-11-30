@@ -14,6 +14,7 @@ import { resolvePdfGeometry, DEFAULT_PDF_OPTIONS, PAGE_SIZES } from '../ui/dialo
 import { fitWide, innerWidth } from '../print/fit.js'
 import { pdfPageBox } from '../print/geometry.js'
 import { renderMarkdown, enhance } from '../markdown/render.js'
+import { t } from '../i18n/i18n.js'
 
 export const SHEET_GAP = 16 // px between two sheets, at 100%
 // The sheet is drawn on the grid of the layout engine (1/64 px), so that its
@@ -36,6 +37,7 @@ export function sheetGeometry(options) {
   const right = Math.max(0, width - left - contentWidth)
   const bottom = Math.max(0, height - top - contentHeight)
   const size = PAGE_SIZES.find((s) => s.id === o.pageSize) || PAGE_SIZES[0]
+  const sizeName = size.id === 'custom' ? t('Personalizzato') : size.label.replace(/\s*\(.*$/, '')
   return {
     width,
     height,
@@ -52,7 +54,7 @@ export function sheetGeometry(options) {
     numbers: !!o.pageNumbers,
     title: !!o.headerTitle,
     frontMatter: !!o.frontMatter,
-    label: (size.id === 'custom' ? 'Personalizzato' : size.label.replace(/\s*\(.*$/, '')) + (o.landscape ? ' orizzontale' : ''),
+    label: o.landscape ? t('{size} orizzontale', { size: sizeName }) : sizeName,
   }
 }
 
@@ -315,7 +317,7 @@ export class PageView {
       }
       sheet.style.top = i * g.pitch + 'px'
       sheet.firstChild.textContent = g.title ? this.title : ''
-      sheet.lastChild.textContent = g.numbers ? `Pagina ${i + 1} di ${count}` : ''
+      sheet.lastChild.textContent = g.numbers ? t('Pagina {n} di {count}', { n: i + 1, count }) : ''
     }
   }
 

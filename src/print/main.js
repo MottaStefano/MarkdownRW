@@ -7,6 +7,9 @@ import { renderMarkdown, enhance, waitForImages } from '../markdown/render.js'
 import { setDocumentBaseUrl } from '../app/assets.js'
 import { WIDE, fitWide, innerWidth } from './fit.js'
 import { pdfPageBox } from './geometry.js'
+import { t, language } from '../i18n/i18n.js'
+
+document.documentElement.lang = language()
 
 // A table (or a formula) wider than the text area would go beyond the edge of
 // the page: it is scaled down to fit, to half size at most (a table that would
@@ -30,7 +33,7 @@ async function main() {
   const api = window.mdrw
   const job = await api.getPrintJob()
   const o = job.options || {}
-  document.title = job.title || 'Documento'
+  document.title = job.title || t('Documento')
   if (job.baseUrl) setDocumentBaseUrl(job.baseUrl)
   document.body.className = `print-body font-${o.font || 'sans'}`
   document.body.style.setProperty('--print-font-size', (o.fontSize || 11) + 'pt')

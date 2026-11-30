@@ -3,7 +3,7 @@
 
 !macro customInstall
   WriteRegStr SHCTX "Software\MarkdownRW\Capabilities" "ApplicationName" "Markdown RW"
-  WriteRegStr SHCTX "Software\MarkdownRW\Capabilities" "ApplicationDescription" "Lettore ed editor di file Markdown con vista impaginata e sorgente"
+  WriteRegStr SHCTX "Software\MarkdownRW\Capabilities" "ApplicationDescription" "Markdown reader and editor with GitHub-style rendered and source views"
   WriteRegStr SHCTX "Software\MarkdownRW\Capabilities" "ApplicationIcon" "$INSTDIR\MarkdownRW.exe,0"
   WriteRegStr SHCTX "Software\MarkdownRW\Capabilities\FileAssociations" ".md" "MarkdownRW.md"
   WriteRegStr SHCTX "Software\MarkdownRW\Capabilities\FileAssociations" ".markdown" "MarkdownRW.md"
