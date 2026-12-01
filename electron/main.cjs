@@ -28,12 +28,27 @@ const SAFE_OPEN_EXT = new Set([
 ])
 
 // Installed from the Microsoft Store (MSIX package): Windows gives the app its
-// own identity, read from the install folder
-// (...\WindowsApps\<name>_<version>_<arch>_<resource>_<publisher id>\app\MarkdownRW.exe).
+// own identity, the "package family name" <name>_<publisher id>, made from
+// the name and publisher in the package manifest (next to the app folder).
 const STORE_PACKAGE = (() => {
   if (!process.windowsStore) return null
-  const m = /\\WindowsApps\\([^\\_]+)_[^\\_]+_[^\\_]+_[^\\_]*_([^\\_]+)\\/i.exec(process.execPath)
-  return m ? { family: `${m[1]}_${m[2]}`, aumid: `${m[1]}_${m[2]}!MarkdownRW` } : null
+  try {
+    const manifest = fs.readFileSync(path.join(path.dirname(process.execPath), '..', 'AppxManifest.xml'), 'utf8')
+    const identity = /<Identity\b[^>]*>/.exec(manifest)[0]
+    const attr = (n) => new RegExp(`\\b${n}="([^"]*)"`).exec(identity)[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&')
+    const appId = /<Application\b[^>]*\bId="([^"]+)"/.exec(manifest)[1]
+    // publisher id: Crockford base32 of the first 8 bytes of SHA-256(UTF-16 publisher)
+    const hash = require('node:crypto').createHash('sha256').update(Buffer.from(attr('Publisher'), 'utf16le')).digest()
+    let bits = ''
+    for (let i = 0; i < 8; i++) bits += hash[i].toString(2).padStart(8, '0')
+    bits += '0'
+    let id = ''
+    for (let i = 0; i < 65; i += 5) id += '0123456789abcdefghjkmnpqrstvwxyz'[parseInt(bits.slice(i, i + 5), 2)]
+    const family = `${attr('Name')}_${id}`
+    return { family, aumid: `${family}!${appId}` }
+  } catch {
+    return null
+  }
 })()
 
 // the Store package has its own id: setting another one would split the taskbar button
@@ -1057,6 +1072,9 @@ function registerIpc() {
     return {
       windows: BrowserWindow.getAllWindows().map((w) => w.getTitle()),
       memoryMB: Math.round(app.getAppMetrics().reduce((sum, m) => sum + m.memory.workingSetSize, 0) / 1024),
+      store: STORE_PACKAGE,
+      userData: app.getPath('userData'),
+      argv: process.argv,
     }
   })
 
