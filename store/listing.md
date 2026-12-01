@@ -11,11 +11,22 @@ Texts and settings for the Markdown RW page in Partner Center, ready to paste. T
 | Website | <https://github.com/MottaStefano/MarkdownRW> |
 | Support contact | <https://github.com/MottaStefano/MarkdownRW/issues> |
 | Copyright and trademark info | © 2026 Stefano Motta |
-| Additional license terms | MIT License — <https://github.com/MottaStefano/MarkdownRW/blob/main/LICENSE> |
+| Developed by | Stefano Motta |
+| Additional license terms | *(leave empty: the Store's standard license terms apply to the Store download; the source code is MIT, see LICENSE in the repository)* |
+| What's new in this version | *(leave empty for the first submission, as Partner Center suggests; the texts below are for the next ones)* |
+| Product features | One feature per box ("Add more" for the next one) |
+| Keywords | Up to 7, one at a time (Enter after each) |
+| Short description, short title, voice title | *(leave empty: used on Xbox)* |
 | Pricing | Free |
 | Age rating (IARC questionnaire) | Category "Productivity / utility"; no violence, sexual content, gambling or purchases; users cannot interact or share content with each other; the app does not share the user's location or personal data → rating 3+ / Everyone |
 | Screenshots (1782 × 1199, all languages) | `docs/screenshots/rendered.png`, `split.png`, `pages.png`, `export-pdf.png`, `dark-fr.png` |
-| Store logo | `build/appx/StoreLogo.scale-400.png` (or the 512 × 512 `build/icon.png`) |
+| Store logos → 9:16 Poster art | `store/images/poster-art-1440x2160.png` |
+| Store logos → 1:1 Box art | `store/images/box-art-2160.png` |
+| Store display images (1:1 300, 150, 71) | *(leave empty: the logos in the package are used)* |
+| Windows and Xbox image → 16:9 Super hero art | `store/images/super-hero-3840x2160.png` (no product name in it, as required) |
+| Trailers, Xbox images | *(leave empty)* |
+
+The images in `store/images/` are drawn by `python scripts/store-art.py`.
 
 Restricted capability `runFullTrust` — reason to give when asked: *"Markdown RW is a desktop (Win32) application packaged with MSIX: it needs full trust to open and save the documents the user chooses anywhere on disk, to export PDF files and to run from the command line."*
 
