@@ -116,7 +116,13 @@ Some elements cannot be edited in the visual editor: raw HTML, the YAML front ma
 ### Command-line export
 
 ```powershell
-& "$env:LOCALAPPDATA\Programs\Markdown RW\MarkdownRW.exe" --export-pdf document.md --out document.pdf --page A4
+& "$env:LOCALAPPDATA\Programs\MarkdownRW\MarkdownRW.exe" --export-pdf document.md --out document.pdf --page A4
+```
+
+When the app comes from the Microsoft Store, the `MarkdownRW` command works from any folder:
+
+```powershell
+MarkdownRW --export-pdf document.md --out document.pdf --page A4
 ```
 
 Options:
@@ -149,6 +155,15 @@ npm install
 | `npm run test:stress` | Runs the stress tests on real Markdown files and random editing sessions (see below). |
 | `npm run notices` | Regenerates `THIRD_PARTY_NOTICES.md` from the packages really included in the app. |
 | `npm run dist` | Builds the installer in `release\`. |
+| `npm run dist:store` | Builds the Microsoft Store package (`release\MarkdownRW-<version>.appx`, see below). |
+
+### Microsoft Store package
+
+`npm run dist:store` builds an MSIX package for the Microsoft Store. The package is not signed: the Store signs it when it is published. Its identity (name and publisher) is set in the `appx` section of `package.json`. `build/appxmanifest.xml` declares the Markdown file types and the `MarkdownRW` command. The logos and tiles in `build/appx/` are made from `build/icon.png` by `python scripts/appx-assets.py build/icon.png build/appx` (needs Pillow).
+
+The texts of the Store page, in the six languages, are in [store/listing.md](store/listing.md); the privacy policy is [PRIVACY.md](PRIVACY.md).
+
+To try the package before uploading it, turn on **Developer Mode** (Windows Settings → System → For developers), extract the `.appx` like a zip file and register it with `Add-AppxPackage -Register <folder>\AppxManifest.xml`. Remove it afterwards from Settings → Apps.
 
 ### Translations
 
@@ -193,7 +208,7 @@ The **stress tests** (`tests/stress/`) are kept apart from the normal tests beca
 | `MDRW_FUZZ_SEED`, `MDRW_FUZZ_ONLY` | Repeat one session: the first seed and part of the file name. |
 | `MDRW_STRESS_REPORT` | A JSON file in which to write the details of failed cases. |
 
-On GitHub every push runs the tests (GitHub Actions). Pushing a `v…` tag (for example `git tag v1.2.0` and `git push --tags`) builds the installer and publishes it as a *release*.
+On GitHub every push runs the tests (GitHub Actions). Pushing a `v…` tag (for example `git tag v1.2.0` and `git push --tags`) builds the installer and publishes it as a *release*. The same run also builds the Microsoft Store package, available among the run's downloadable files (*artifacts*), ready to upload in Partner Center.
 
 ```text
 electron/          main process (windows, menus, files, PDF), preload, dictionaries (locales/)
@@ -203,6 +218,8 @@ src/ui/            toolbar, dialogs, search, outline
 src/app/           application controller and system access
 src/i18n/          interface language
 docs/guide/        built-in guide, one file per language
+build/             icons, installer script, Microsoft Store manifest and images (appx/)
+store/             texts of the Microsoft Store page
 tests/             automated tests
 ```
 
@@ -223,6 +240,6 @@ The design notes ([PIANO.md](PIANO.md)) are in Italian.
 
 ## License
 
-Markdown RW is released under the [MIT License](LICENSE).
+Markdown RW is released under the [MIT License](LICENSE). It collects no data: see the [privacy policy](PRIVACY.md).
 
 The app bundles open-source libraries such as TipTap/ProseMirror, CodeMirror, markdown-it, KaTeX, Mermaid, highlight.js and DOMPurify. They are listed with their licenses in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). All are permissive (MIT, ISC, BSD, Apache-2.0) and compatible with the MIT License, with one exception: `elkjs`, an optional Mermaid layout engine, is distributed unmodified under the Eclipse Public License 2.0. That license allows it to be shipped inside an MIT-licensed application.

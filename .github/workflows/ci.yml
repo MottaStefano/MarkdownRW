@@ -36,10 +36,16 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run dist
+      # Microsoft Store package (unsigned: the Store signs it), from the same build
+      - run: npx electron-builder --win appx --publish never
       - uses: actions/upload-artifact@v4
         with:
           name: MarkdownRW-Setup
           path: release/*.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MarkdownRW-Store
+          path: release/*.appx
       - name: Pubblica la release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2

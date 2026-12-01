@@ -27,7 +27,17 @@ const SAFE_OPEN_EXT = new Set([
   'wav', 'ogg', 'webm', 'mov', 'm4a', 'zip',
 ])
 
-app.setAppUserModelId('it.markdownrw.app')
+// Installed from the Microsoft Store (MSIX package): Windows gives the app its
+// own identity, read from the install folder
+// (...\WindowsApps\<name>_<version>_<arch>_<resource>_<publisher id>\app\MarkdownRW.exe).
+const STORE_PACKAGE = (() => {
+  if (!process.windowsStore) return null
+  const m = /\\WindowsApps\\([^\\_]+)_[^\\_]+_[^\\_]+_[^\\_]*_([^\\_]+)\\/i.exec(process.execPath)
+  return m ? { family: `${m[1]}_${m[2]}`, aumid: `${m[1]}_${m[2]}!MarkdownRW` } : null
+})()
+
+// the Store package has its own id: setting another one would split the taskbar button
+if (!process.windowsStore) app.setAppUserModelId('it.markdownrw.app')
 if (process.env.MDRW_USER_DATA) app.setPath('userData', process.env.MDRW_USER_DATA)
 
 // ================================================================ settings
@@ -1032,7 +1042,13 @@ function registerIpc() {
 
   ipcMain.handle('app:default-status', () => defaultAppStatus())
   ipcMain.handle('app:open-default-apps', () =>
-    shell.openExternal('ms-settings:defaultapps?registeredAppUser=' + encodeURIComponent('Markdown RW')).catch(() => shell.openExternal('ms-settings:defaultapps')),
+    shell
+      .openExternal(
+        STORE_PACKAGE
+          ? 'ms-settings:defaultapps?registeredAUMID=' + encodeURIComponent(STORE_PACKAGE.aumid)
+          : 'ms-settings:defaultapps?registeredAppUser=' + encodeURIComponent('Markdown RW'),
+      )
+      .catch(() => shell.openExternal('ms-settings:defaultapps')),
   )
 
   // Automated tests only (MDRW_E2E): the open windows and the memory in use.
@@ -1088,7 +1104,13 @@ async function defaultAppStatus() {
   // to use at the first double click, even if the installer registered ours.
   const base = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\.md\\'
   const progId = (await regQuery(base + 'UserChoiceLatest', 'ProgId')) || (await regQuery(base + 'UserChoice', 'ProgId'))
-  return { supported: true, progId, isDefault: !!progId && /^MarkdownRW/i.test(progId) }
+  let isDefault = !!progId && /^MarkdownRW/i.test(progId)
+  if (!isDefault && STORE_PACKAGE && progId && /^AppX/i.test(progId)) {
+    // the file types of a Store app get a generated name ("AppX…"): its key says which app it is
+    const aumid = await regQuery(`HKCU\\Software\\Classes\\${progId}\\Application`, 'AppUserModelID')
+    isDefault = !!aumid && aumid.toLowerCase().startsWith(STORE_PACKAGE.family.toLowerCase() + '!')
+  }
+  return { supported: true, progId, isDefault }
 }
 
 // ================================================================ menu

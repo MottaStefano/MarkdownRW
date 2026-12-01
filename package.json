@@ -22,7 +22,8 @@
     "test:stress": "vitest run --config vitest.stress.config.js",
     "notices": "node scripts/notices.mjs",
     "pack": "vite build && electron-builder --dir --publish never",
-    "dist": "vite build && electron-builder --win nsis --publish never"
+    "dist": "vite build && electron-builder --win nsis --publish never",
+    "dist:store": "vite build && electron-builder --win appx --publish never"
   },
   "devDependencies": {
     "@codemirror/autocomplete": "^6.20.4",
@@ -143,6 +144,26 @@
         "de_DE",
         "zh_CN"
       ]
+    },
+    "appx": {
+      "identityName": "StefanoMotta.MarkdownRW",
+      "publisher": "CN=341C7FC1-6205-4CBD-9751-33BC94CD4F29",
+      "publisherDisplayName": "Stefano Motta",
+      "applicationId": "MarkdownRW",
+      "displayName": "Markdown RW",
+      "backgroundColor": "transparent",
+      "languages": [
+        "en-US",
+        "it-IT",
+        "fr-FR",
+        "es-ES",
+        "de-DE",
+        "zh-CN"
+      ],
+      "minVersion": "10.0.17763.0",
+      "maxVersionTested": "10.0.26100.0",
+      "customManifestPath": "appxmanifest.xml",
+      "artifactName": "MarkdownRW-${version}.${ext}"
     },
     "fileAssociations": [
       {
