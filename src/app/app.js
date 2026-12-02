@@ -3,6 +3,7 @@ import { WysiwygEditor } from '../editor/wysiwyg.js'
 import { SourceEditor } from '../editor/source.js'
 import { PreviewPane } from '../editor/preview.js'
 import { PageView } from '../editor/pages.js'
+import { CommentRail } from '../editor/comments.js'
 import { Toolbar } from '../ui/toolbar.js'
 import { FindBar } from '../ui/findbar.js'
 import { Outline } from '../ui/outline.js'
@@ -42,6 +43,7 @@ const DEFAULT_SETTINGS = {
   imageFolder: 'images',
   showOutline: false,
   showPages: false,
+  showComments: true,
   pdf: { ...DEFAULT_PDF_OPTIONS },
 }
 
@@ -108,6 +110,8 @@ export class App {
       dropFiles: (files) => this.dropFiles(files),
       // text typed in a protected block's source editor is a pending change
       rawInput: () => this.setDirty(true),
+      editComment: (pos) => this.comments.edit(pos),
+      documentReplaced: () => this.comments?.reset(),
     }
     this.wysiwyg = new WysiwygEditor(this.els.wysiwyg, { scrollEl: this.els.paneW, hooks })
     this.source = new SourceEditor(this.els.source, { hooks })
@@ -118,7 +122,22 @@ export class App {
     this.outline = new Outline(this.els.outline, { onPick: (item) => this.revealHeading(item) })
     this.buildStatusBar()
     this.buildLinkBubble()
-    this.pages = new PageView({ pane: this.els.paneW, editor: this.wysiwyg.editor, onChange: () => this.updatePageInfo() })
+    this.pages = new PageView({
+      pane: this.els.paneW,
+      editor: this.wysiwyg.editor,
+      onChange: () => {
+        this.updatePageInfo()
+        this.comments?.schedule()
+      },
+    })
+    this.comments = new CommentRail({
+      pane: this.els.paneW,
+      editor: this.wysiwyg.editor,
+      pages: this.pages,
+      readOnly: () => this.readOnly,
+      notify: (message) => this.toast(message),
+      onInput: () => this.setDirty(true),
+    })
     this.els.paneW.addEventListener('scroll', () => this.pages.enabled && this.schedulePageInfo(), { passive: true })
     this.applyAppearance()
     this.bindGlobalEvents()
@@ -498,14 +517,21 @@ export class App {
   /** Recomputes the modified state now; returns the current markdown. */
   refreshDirty() {
     const md = this.getMarkdown()
-    const pending = this.mode === 'wysiwyg' && this.wysiwyg.hasPendingEdits() && this.dirty
+    const pending = this.mode === 'wysiwyg' && this.hasPendingEdits() && this.dirty
     this.setDirty(pending || md !== this.doc.savedText || this.doc.eol !== this.doc.savedEol)
     return md
   }
 
-  /** Applies edits that are not yet in the document (open protected-block editors). */
+  /** Applies edits that are not yet in the document (open protected-block editors, a comment being written). */
   commitPending() {
-    if (this.mode === 'wysiwyg') this.wysiwyg.commitPendingEdits()
+    if (this.mode === 'wysiwyg') {
+      this.wysiwyg.commitPendingEdits()
+      this.comments.commit()
+    }
+  }
+
+  hasPendingEdits() {
+    return this.wysiwyg.hasPendingEdits() || this.comments.hasPending()
   }
 
   afterChange() {
@@ -599,6 +625,7 @@ export class App {
     this.st.mode.textContent = MODE_LABELS[mode]
     // (the document of the visual editor may be a new one: its tables are fitted again)
     this.applyPageView()
+    this.comments?.schedule()
     this.refreshOutline(true)
     this.scheduleUi()
     if (this.els.welcome) this.updateWelcome()
@@ -790,7 +817,7 @@ export class App {
     const n = normalizeText(payload.text)
     if (n.text === this.doc.savedText) return
     // decide on the real state (the 250 ms update may not have run yet)
-    if (this.mode === 'wysiwyg' && this.wysiwyg.hasPendingEdits()) this.setDirty(true)
+    if (this.mode === 'wysiwyg' && this.hasPendingEdits()) this.setDirty(true)
     else this.refreshDirty()
     if (!this.dirty) {
       this.loadDocument({ ...payload, path: this.doc.path, name: this.doc.name }, { keepView: true })
@@ -1070,6 +1097,8 @@ ${box.innerHTML}
       this.st.theme.setAttribute('aria-label', this.st.theme.title)
     }
     this.applyPageView()
+    if (this.comments) this.comments.setEnabled(s.showComments !== false)
+    if (this.toolbar) this.toolbar.setCommentsActive(s.showComments !== false)
     if (this.wysiwyg) this.wysiwyg.editor.view.dom.setAttribute('spellcheck', s.spellcheck ? 'true' : 'false')
     if (this.source) {
       this.source.view.contentDOM.setAttribute('spellcheck', s.spellcheck ? 'true' : 'false')
@@ -1129,6 +1158,23 @@ ${box.innerHTML}
     if (on) this.warnPagesTooLong()
   }
 
+  // ================================================================ comments
+
+  /** A new comment (<!-- … -->) after the cursor: written in the margin, or in the source text. */
+  async newComment() {
+    if (this.readOnly) return this.format('noop')
+    if (this.mode !== 'wysiwyg') return this.format('comment')
+    if (this.settings.showComments === false) await this.updateSettings({ showComments: true })
+    this.comments.create()
+  }
+
+  async toggleComments() {
+    const on = this.settings.showComments === false
+    if (on && this.mode !== 'wysiwyg') this.setMode('wysiwyg')
+    await this.updateSettings({ showComments: on })
+    this.toast(on ? t('Commenti a margine') : t('Commenti nel testo'), 1500)
+  }
+
   async pageSetup() {
     const options = await pdfDialog(this.settings.pdf, { title: t('Imposta pagina'), confirmLabel: t('Applica') })
     if (!options) return this.editor().focus()
@@ -1170,6 +1216,8 @@ ${box.innerHTML}
     document.body.classList.toggle('is-readonly', on)
     this.st.lock.innerHTML = icon(on ? 'lock' : 'unlock', 14) + `<span>${escapeHtml(on ? t('Sola lettura') : t('Modifica'))}</span>`
     this.st.lock.title = on ? t('Il documento è in sola lettura: clic per abilitare la modifica') : t('Clic per bloccare le modifiche (sola lettura)')
+    if (on) this.comments?.commit()
+    this.comments?.schedule()
     this.scheduleUi()
   }
 
@@ -1388,6 +1436,10 @@ ${box.innerHTML}
       }
       case 'table':
         return this.format('table', arg || { rows: 3, cols: 3 })
+      case 'comment':
+        return this.newComment()
+      case 'toggleComments':
+        return this.toggleComments()
       default:
         return this.format(id, arg)
     }
@@ -1434,6 +1486,10 @@ ${box.innerHTML}
     if (e.key === 'F3') {
       e.preventDefault()
       return this.command(e.shiftKey ? 'findPrev' : 'findNext')
+    }
+    if (mod && e.altKey && !e.shiftKey && key === 'm') {
+      e.preventDefault()
+      return this.command('comment')
     }
     if (!mod || e.altKey) return
     const map = {

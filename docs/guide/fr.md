@@ -111,6 +111,12 @@ Le contenu HTML et les autres éléments que l'éditeur visuel ne sait pas modif
 
 [^1]: Voici une note. Dans le PDF, elle apparaît à la fin du document.
 
+## Commentaires
+
+Pour laisser une note qui n'apparaît ni dans le PDF ni sur GitHub, écrivez un commentaire : appuyez sur la bulle avec le **+** dans la barre d'outils (ou `Ctrl+Alt+M`, ou **Insertion → Nouveau commentaire**), tapez le texte et appuyez sur **Entrée**.<!-- Ceci est un commentaire : un clic l'ouvre, un double-clic le modifie. --> Dans le fichier, le commentaire est écrit `<!-- texte -->`, juste après le mot où se trouve le curseur.
+
+Les commentaires apparaissent à droite du texte, comme dans Word, à la hauteur de l'endroit auquel ils se rapportent ; le texte ne garde qu'une petite bulle. Un clic ouvre le commentaire en entier, un double-clic (ou le crayon) le modifie, la corbeille le supprime. **Affichage → Commentaires dans la marge** les remet dans le texte, tels qu'ils sont écrits dans le fichier.
+
 ## Exporter en PDF
 
 Appuyez sur le bouton **PDF** (ou `Ctrl+Maj+E`) et choisissez :
@@ -155,3 +161,4 @@ Quand vous enregistrez, les parties du document que vous n'avez pas touchées so
 | Exporter en PDF / Imprimer | `Ctrl+Maj+E` / `Ctrl+P` |
 | Agrandir / réduire le texte | `Ctrl+Plus` / `Ctrl+Moins` |
 | Formule | `Ctrl+Maj+M` |
+| Nouveau commentaire | `Ctrl+Alt+M` |

@@ -111,6 +111,12 @@ HTML content and other elements that the visual editor can't edit appear as **pr
 
 [^1]: Here is a footnote. In the PDF it appears at the end of the document.
 
+## Comments
+
+To leave a note that appears neither in the PDF nor on GitHub, write a comment: press the speech balloon with the **+** on the toolbar (or `Ctrl+Alt+M`, or **Insert → New comment**), type the text and press **Enter**.<!-- This is a comment: a click opens it, a double-click edits it. --> In the file the comment is written as `<!-- text -->`, right after the word the cursor is in.
+
+Comments appear to the right of the text, as in Word, level with the place they refer to; the text keeps only a small balloon. A click opens a comment in full, a double-click (or the pencil) edits it, the bin deletes it. **View → Comments in the margin** puts them back in the text, as they are written in the file.
+
 ## Exporting to PDF
 
 Click the **PDF** button (or press `Ctrl+Shift+E`) and choose:
@@ -155,3 +161,4 @@ When you save, the parts of the document you haven't touched are written back **
 | Export PDF / Print | `Ctrl+Shift+E` / `Ctrl+P` |
 | Zoom in / Zoom out | `Ctrl+Plus` / `Ctrl+Minus` |
 | Formula | `Ctrl+Shift+M` |
+| New comment | `Ctrl+Alt+M` |

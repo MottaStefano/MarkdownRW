@@ -24,6 +24,12 @@ const SPACE_ENTITIES = { [chr(0xa0)]: '&nbsp;', [chr(0x2002)]: '&ensp;', [chr(0x
 const SPACE_RE = new RegExp('[' + Object.keys(SPACE_ENTITIES).join('') + ']', 'g')
 
 const ALNUM = /[A-Za-z0-9]/
+// Placeholders of the brackets of a pandoc citation (see citationBrackets)
+const CITE_OPEN = chr(0xfdd2)
+const CITE_CLOSE = chr(0xfdd3)
+const CITE_RE = new RegExp('[' + CITE_OPEN + CITE_CLOSE + ']', 'g')
+const unplaceCitation = (c) => (c === CITE_OPEN ? '[' : ']')
+const CITATION_KEY = /(?:^|[\s;-])@[\p{L}\p{N}_]/u
 // what CommonMark accepts as <address@example.com>
 const EMAIL_AUTOLINK =
   /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/
@@ -56,6 +62,7 @@ class MdState extends MarkdownSerializerState {
   atBlank() {
     return this.out.length === 0 || this.tail.charCodeAt(this.tail.length - 1) === 10
   }
+
 
   // The methods of the base class that write, on top of append()
   flushClose(size = 2) {
@@ -269,6 +276,8 @@ class MdState extends MarkdownSerializerState {
     str = str.replace(/_/g, (m, i) => (i > 0 && i + 1 < str.length && ALNUM.test(str[i - 1]) && ALNUM.test(str[i + 1]) ? m : '\u0003'))
     str = super.esc(str, startOfLine)
     str = str.replace(/\u0003/g, '\\_')
+    // the brackets of a citation (see citationBrackets) are written as they are
+    str = str.replace(CITE_RE, unplaceCitation)
     // ":smile:" typed as text is not an emoji
     str = str.replace(/:(?=([A-Za-z0-9_+-]+):)/g, (m, name) => (Object.hasOwn(emojiNames, name) ? '\\:' : m))
     // Inside the text of a link or the description of an image an address is
@@ -632,14 +641,75 @@ function escapeText(state, text, startOfLine, endsBlock = false) {
   return out
 }
 
+// Citations of pandoc and Quarto ("[@Smith_2020]", "[see @a; @b, p. 3]", also
+// over two lines of the file) are written as they are: "\[@Smith_2020\]" would
+// no longer be a citation. Their brackets stay escaped only where they could
+// make a link: followed by "(" or "[" (a link, a footnote), or by ":" at the
+// start of a line (a link definition). Found once per paragraph: for each text
+// of the paragraph, the positions of its brackets that are those of a citation.
+const citationCache = new WeakMap()
+
+function citationBrackets(parent) {
+  let map = citationCache.get(parent)
+  if (map) return map
+  map = new Map()
+  citationCache.set(parent, map)
+  // the paragraph on one line: what is not plain text stands for what it writes
+  let flat = ''
+  const owners = [] // for each character of `flat`: [index of the text, offset in it], or null
+  parent.forEach((child, _offset, index) => {
+    if (child.isText) {
+      const code = child.marks.some((m) => m.type.name === 'code')
+      const link = child.marks.some((m) => m.type.name === 'link')
+      if (!code && !link) {
+        flat += child.text
+        for (let k = 0; k < child.text.length; k++) owners.push([index, k])
+      } else {
+        flat += (link ? '[' : 'x') + 'x'.repeat(child.text.length - 1)
+        for (let k = 0; k < child.text.length; k++) owners.push(null)
+      }
+      return
+    }
+    const name = child.type.name
+    flat += name === 'softBreak' ? '\n' : name === 'footnoteRef' ? '[' : name === 'image' ? '!' : '￼'
+    owners.push(null)
+  })
+  if (flat.indexOf('@') < 0) return map
+  const add = ([index, k]) => {
+    if (!map.has(index)) map.set(index, new Set())
+    map.get(index).add(k)
+  }
+  const pair = /\[([^[\]￼]*?)\]/g
+  let m
+  while ((m = pair.exec(flat))) {
+    const open = m.index
+    const close = open + m[0].length - 1
+    if (!CITATION_KEY.test(m[1].replace(/\n/g, ' '))) continue
+    const next = flat[close + 1]
+    if (next === '(' || next === '[') continue
+    if (next === ':' && (open === 0 || flat[open - 1] === '\n')) continue
+    if (!owners[open] || !owners[close]) continue
+    add(owners[open])
+    add(owners[close])
+  }
+  return map
+}
+
 function writeText(state, node, parent, index) {
-  const text = node.text
+  let text = node.text
+  const cite = parent ? citationBrackets(parent).get(index) : null
+  if (cite) {
+    let marked = ''
+    for (let k = 0; k < text.length; k++) marked += cite.has(k) ? (text[k] === '[' ? CITE_OPEN : CITE_CLOSE) : text[k]
+    text = marked
+  }
   if (text.indexOf('://') < 0) {
     state.text(text)
     return
   }
   const endsBlock = !node.marks.length && !!parent && index === parent.childCount - 1
-  const out = escapeText(state, text, state.atBlockStart || state.lineStart, endsBlock)
+  // (a bracket inside an address is written raw, as the address is)
+  const out = escapeText(state, text, state.atBlockStart || state.lineStart, endsBlock).replace(CITE_RE, unplaceCitation)
   if (!out) return
   // already escaped: written as it is (not through text(), which escapes again)
   state.lineStart = false
@@ -1026,6 +1096,24 @@ export function serializeBlock(node, parent = null, index = 0) {
 const checked = new WeakMap()
 const definitionChecks = new WeakMap()
 
+// Two blocks written one after the other, with a separator: read back as the same two blocks?
+function pairReadsBack(a, aText, sep, b, bText) {
+  try {
+    const labels = []
+    for (const n of [a, b]) {
+      n.descendants((d) => {
+        if (d.type.name === 'footnoteRef') labels.push(d.attrs.label)
+      })
+    }
+    const front = a.type.name === 'mdRaw' && a.attrs.kind === 'frontmatter'
+    const { doc } = markdownToDoc(aText + sep + bText + '\n', b.type.schema, { footnoteLabels: labels, fragment: !front })
+    const opts = { dropListSeparators: true, ignoreSelfLinks: true }
+    return doc.childCount === 2 && fingerprint(doc.child(0), opts) === fingerprint(a, opts) && fingerprint(doc.child(1), opts) === fingerprint(b, opts)
+  } catch {
+    return false
+  }
+}
+
 function readsBack(node, text) {
   try {
     const labels = []
@@ -1173,6 +1261,7 @@ export function docToMarkdownWithMap(doc, meta, wantLines = true) {
   const entries = []
   let prev = -1
   let prevNode = null
+  let replacedPrev = false
   doc.forEach((node, _offset, index) => {
     let orig = findOriginal(node, prev)
     if (orig >= 0 && definitions !== null && node.type.name !== 'mdRaw') {
@@ -1196,8 +1285,17 @@ export function docToMarkdownWithMap(doc, meta, wantLines = true) {
     if (first) sep = orig === 0 ? meta.leading : ''
     else if (inPlace) sep = meta.seps[orig]
     else sep = listsWouldMerge(prevNode, node) ? '\n\n<!-- -->\n\n' : '\n\n'
+    // A block changed where it was (same kind of block, after the same block)
+    // keeps the separators it had around it: no blank line between a comment
+    // and the paragraph under it, two blank lines… when they are read back the same.
+    const k = prev + 1
+    const replaces = preserve && orig < 0 && !first && prev >= 0 && k < meta.nodes.length && meta.nodes[k].type === node.type
+    const before = entries.length ? entries[entries.length - 1] : null
+    if (replaces && meta.seps[k] !== sep && pairReadsBack(before.node, before.piece, meta.seps[k], node, piece)) sep = meta.seps[k]
+    if (inPlace && replacedPrev && sep !== '\n\n' && !pairReadsBack(before.node, before.piece, sep, node, piece)) sep = '\n\n'
     entries.push({ index, node, orig, sep, piece })
-    prev = orig
+    replacedPrev = replaces
+    prev = replaces ? k : orig
     prevNode = node
   })
 

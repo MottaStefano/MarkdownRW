@@ -104,6 +104,7 @@ export class Toolbar {
         dropBtn('table', 'table', t('Tabella'), (b) => this.openTableMenu(b)),
         btn('link', 'link', t('Link'), 'Ctrl+K', () => app.command('link')),
         btn('image', 'image', t('Immagine'), null, () => app.command('image')),
+        btn('comment', 'comment', t('Nuovo commento'), 'Ctrl+Alt+M', () => app.command('comment')),
         dropBtn('math', 'formula', t('Formula matematica'), (b) =>
           openMenu(b, [
             { label: t('Formula nel testo') + '  ($…$)', icon: 'formula', shortcut: kbd('Ctrl+Maiusc+M'), onClick: () => app.command('math') },
@@ -135,6 +136,7 @@ export class Toolbar {
         optional(btn('find', 'search', t('Trova e sostituisci'), 'Ctrl+F', () => app.command('find'))),
         optional(btn('outline', 'outline', t('Struttura del documento'), 'Ctrl+Maiusc+O', () => app.command('toggleOutline'))),
         optional(btn('pages', 'pages', t('Vista a pagine: i fogli come nel PDF'), 'Ctrl+Maiusc+P', () => app.command('togglePages'))),
+        optional(btn('comments', 'comments', t('Commenti a margine'), null, () => app.command('toggleComments'))),
       ),
     )
 
@@ -204,6 +206,12 @@ export class Toolbar {
 
   setOutlineActive(on) {
     this.buttons.get('outline').classList.toggle('is-active', on)
+  }
+
+  setCommentsActive(on) {
+    const b = this.buttons.get('comments')
+    b.classList.toggle('is-active', on)
+    b.setAttribute('aria-pressed', on ? 'true' : 'false')
   }
 
   setPagesActive(on) {

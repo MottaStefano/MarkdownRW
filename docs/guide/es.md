@@ -111,6 +111,12 @@ El contenido HTML y los demás elementos que el editor visual no sabe modificar 
 
 [^1]: Esta es una nota. En el PDF aparece al final del documento.
 
+## Comentarios
+
+Para dejar una nota que no aparezca ni en el PDF ni en GitHub, escribe un comentario: pulsa el bocadillo con el **+** de la barra de herramientas (o `Ctrl+Alt+M`, o **Insertar → Nuevo comentario**), escribe el texto y pulsa **Intro**.<!-- Esto es un comentario: un clic lo abre, un doble clic lo edita. --> En el archivo, el comentario se escribe como `<!-- texto -->`, justo después de la palabra en la que está el cursor.
+
+Los comentarios aparecen a la derecha del texto, como en Word, a la altura del punto al que se refieren; en el texto solo queda un pequeño bocadillo. Un clic abre el comentario completo, un doble clic (o el lápiz) lo edita y la papelera lo elimina. **Vista → Comentarios en el margen** los devuelve al texto, tal como están escritos en el archivo.
+
 ## Exportar a PDF
 
 Pulsa el botón **PDF** (o `Ctrl+Mayús+E`) y elige:
@@ -155,3 +161,4 @@ Al guardar, las partes del documento que no has tocado se vuelven a escribir **i
 | Exportar PDF / Imprimir | `Ctrl+Mayús+E` / `Ctrl+P` |
 | Ampliar / reducir texto | `Ctrl+Más` / `Ctrl+Menos` |
 | Fórmula | `Ctrl+Mayús+M` |
+| Nuevo comentario | `Ctrl+Alt+M` |

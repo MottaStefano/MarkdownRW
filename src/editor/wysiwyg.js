@@ -53,6 +53,7 @@ export class WysiwygEditor {
             rawInput: () => hooks.rawInput?.(),
             rawEditDone: () => hooks.onChange?.(),
             applyRawEdit: (pos, node, value) => this.applyRawEdit(pos, node, value),
+            editComment: (pos) => !!hooks.editComment?.(pos),
           }),
           placeholder: t('Scrivi qui…  Usa la barra in alto per titoli, grassetto, elenchi, tabelle, formule e simboli.'),
         }),
@@ -109,6 +110,7 @@ export class WysiwygEditor {
     })
     this.editor.view.updateState(state)
     this.markLarge()
+    this.hooks.documentReplaced?.()
     this.hooks.onSelection?.()
   }
 
@@ -325,6 +327,8 @@ export class WysiwygEditor {
       this.hooks.editMath?.({ pos: sel.from, latex: node.attrs.latex, display: node.type.name === 'mathBlock' })
       return true
     }
+    const comment = (node.type.name === 'htmlInline' && /^\s*<!--/.test(node.attrs.html || '')) || (node.type.name === 'mdRaw' && node.attrs.kind === 'comment')
+    if (comment && this.hooks.editComment?.(sel.from)) return true
     if (node.type.name === 'mdRaw') {
       const dom = this.editor.view.nodeDOM(sel.from)
       dom?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))

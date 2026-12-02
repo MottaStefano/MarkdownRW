@@ -171,6 +171,7 @@ export class PageView {
     this.notesKey = ''
     this.notesVersion = 0
     this.fits = new WeakMap() // table node or element → its scale (false: it fits as it is)
+    this.reserve = 0
     this.observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => this.schedule()) : null
     this.onLoad = () => {
       // an image arrived: the tables that hold one may be wider now
@@ -181,6 +182,13 @@ export class PageView {
 
   get enabled() {
     return !!this.geometry
+  }
+
+  /** Room kept free on the right of the sheet (the column of the comments), in px. */
+  setReserve(px) {
+    if (px === this.reserve) return
+    this.reserve = px
+    this.schedule()
   }
 
   /**
@@ -283,7 +291,7 @@ export class PageView {
     // 100% is the real size, or the width of the window when the sheet is wider
     // (two pixels to spare: a sheet exactly as wide as the pane would show a
     // horizontal scroll bar for a fraction of a pixel)
-    const scale = Math.max(0.2, this.zoom * Math.min(1, (innerWidth(this.pane) - 2) / g.width))
+    const scale = Math.max(0.2, this.zoom * Math.min(1, (innerWidth(this.pane) - 2 - this.reserve) / g.width))
     const stack = count * g.height + (count - 1) * SHEET_GAP
     style.setProperty('--sheet-scale', String(scale * dpr))
     style.setProperty('--holder-w', g.width * scale + 'px')

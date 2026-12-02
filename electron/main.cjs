@@ -1246,6 +1246,7 @@ function buildMenu() {
         cmd(t('Formula nel testo…'), 'math', 'CmdOrCtrl+Shift+M'),
         cmd(t('Formula a blocco…'), 'mathBlock'),
         cmd(t('Simbolo…'), 'symbols'),
+        cmd(t('Nuovo commento'), 'comment', 'CmdOrCtrl+Alt+M'),
         sep,
         {
           label: t('Riquadro'),
@@ -1270,6 +1271,7 @@ function buildMenu() {
         sep,
         cmd(t('Vista a pagine'), 'togglePages', 'CmdOrCtrl+Shift+P'),
         cmd(t('Imposta pagina…'), 'pageSetup'),
+        cmd(t('Commenti a margine'), 'toggleComments'),
         sep,
         cmd(t('Struttura del documento'), 'toggleOutline', 'CmdOrCtrl+Shift+O'),
         cmd(t('Sola lettura'), 'toggleReadOnly'),

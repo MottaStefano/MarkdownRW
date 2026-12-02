@@ -111,6 +111,12 @@ HTML-Inhalte und andere Elemente, die der visuelle Editor nicht bearbeiten kann,
 
 [^1]: Das ist eine Fußnote. Im PDF erscheint sie am Ende des Dokuments.
 
+## Kommentare
+
+Für eine Notiz, die weder im PDF noch auf GitHub erscheint, schreiben Sie einen Kommentar: Klicken Sie in der Symbolleiste auf die Sprechblase mit dem **+** (oder `Strg+Alt+M`, oder **Einfügen → Neuer Kommentar**), geben Sie den Text ein und drücken Sie die **Eingabetaste**.<!-- Dies ist ein Kommentar: Ein Klick öffnet ihn, ein Doppelklick bearbeitet ihn. --> In der Datei steht der Kommentar als `<!-- Text -->`, direkt nach dem Wort, in dem der Cursor steht.
+
+Die Kommentare erscheinen wie in Word rechts neben dem Text, auf der Höhe der Stelle, auf die sie sich beziehen; im Text bleibt nur eine kleine Sprechblase. Ein Klick öffnet den Kommentar vollständig, ein Doppelklick (oder der Stift) bearbeitet ihn, der Papierkorb löscht ihn. **Ansicht → Kommentare am Rand** zeigt sie wieder im Text, so wie sie in der Datei stehen.
+
 ## Als PDF exportieren
 
 Klicken Sie auf die Schaltfläche **PDF** (oder `Strg+Umschalt+E`) und wählen Sie:
@@ -155,3 +161,4 @@ Beim Speichern werden die Teile des Dokuments, die Sie nicht verändert haben, *
 | PDF exportieren / Drucken | `Strg+Umschalt+E` / `Strg+P` |
 | Text vergrößern / verkleinern | `Strg+Plus` / `Strg+Minus` |
 | Formel | `Strg+Umschalt+M` |
+| Neuer Kommentar | `Strg+Alt+M` |

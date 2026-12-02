@@ -1,7 +1,7 @@
 {
   "name": "markdown-rw",
   "productName": "Markdown RW",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Markdown reader and editor for Windows: GitHub-style rendered and source views, formatting toolbar, page view and PDF export",
   "main": "electron/main.cjs",
   "type": "module",

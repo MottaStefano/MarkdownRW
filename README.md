@@ -61,6 +61,7 @@ The toolbar works in every view. In the *Source* view it writes the Markdown syn
 | Document outline | `Ctrl+Shift+O` |
 | Page view | `Ctrl+Shift+P` |
 | Light / dark theme | `Ctrl+Shift+D` |
+| New comment | `Ctrl+Alt+M` |
 | Zoom in / out (text or sheet) | `Ctrl++` / `Ctrl+-` |
 
 ### Page view
@@ -76,6 +77,17 @@ The pages are not an estimate. The text is laid out by the same engine that prod
 - tables that are too wide are scaled down.
 
 On 64 real-world documents, every page starts at the same point as in the PDF. Zooming enlarges the sheet without moving line or page breaks. The page view is not available for documents with more than 2000 blocks, because it would slow down typing.
+
+### Comments
+
+Markdown has no comments of its own: the usual way to leave a note that GitHub, the PDF and the print do not show is an HTML comment, `<!-- … -->`. Markdown RW shows these comments beside the text, as Word does:
+
+- the text keeps only a small speech balloon where each comment is; the comments are listed in a column on the right, level with their place (also in the page view, next to the sheet);
+- a click opens a comment in full, a double click (or the pencil) edits it, the bin deletes it;
+- **New comment** (the balloon with a **+** on the toolbar, `Ctrl+Alt+M`, or **Insert → New comment**) adds one after the word the cursor is in. A comment never starts a line of the file, where it would turn the rest of the line into raw HTML: at the start of a paragraph it becomes a comment of its own before it;
+- **View → Comments in the margin** shows them in the text again, as they are written.
+
+Citations in the pandoc and Quarto style, such as `[@Smith_2020]` or `[see @a; @b, p. 3]`, are written back as they are, without backslashes, when a paragraph is saved again.
 
 ### More features
 

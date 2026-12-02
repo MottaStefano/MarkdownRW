@@ -606,5 +606,14 @@
   "Errore: {message}": "Error: {message}",
   "Software libero con licenza MIT.": "Free software under the MIT License.",
   "elkjs (disposizione ELK dei diagrammi)": "elkjs (ELK diagram layout)",
-  "L'elenco completo, con il testo delle licenze, è nel file THIRD_PARTY_NOTICES.md nella cartella del programma.": "The full list, with the license texts, is in the THIRD_PARTY_NOTICES.md file in the program folder."
+  "L'elenco completo, con il testo delle licenze, è nel file THIRD_PARTY_NOTICES.md nella cartella del programma.": "The full list, with the license texts, is in the THIRD_PARTY_NOTICES.md file in the program folder.",
+  "Commenti a margine": "Comments in the margin",
+  "Commenti nel testo": "Comments in the text",
+  "Commenti": "Comments",
+  "Qui non si può aggiungere un commento.": "A comment cannot be added here.",
+  "Modifica commento": "Edit comment",
+  "Elimina commento": "Delete comment",
+  "Scrivi un commento…": "Write a comment…",
+  "Commento: {text}": "Comment: {text}",
+  "Nuovo commento": "New comment"
 }

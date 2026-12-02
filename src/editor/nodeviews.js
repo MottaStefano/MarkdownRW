@@ -2,6 +2,7 @@
 import { renderMarkdown, enhance, renderKatex, renderMermaidInto, sanitize } from '../markdown/render.js'
 import { ALERT_ICONS, ALERT_LABELS } from '../markdown/plugins/render-extras.js'
 import { t, kbd } from '../i18n/i18n.js'
+import { commentText } from './comments.js'
 
 const RAW_LABELS = {
   html: 'HTML',
@@ -311,6 +312,8 @@ function rawView(hooks) {
     dom.addEventListener('dblclick', (e) => {
       if (editing) return
       e.preventDefault()
+      // a comment shown in the margin is changed there
+      if (current.attrs.kind === 'comment' && hooks.editComment?.(getPos())) return
       startEdit()
     })
     hooks.registerRawEditor?.(dom, startEdit)
@@ -355,10 +358,11 @@ function htmlInlineView() {
       } else {
         dom.className = 'md-html-inline'
         dom.textContent = html
-        dom.title = 'HTML: ' + html
         // the page view shows what the tag does on paper: a line break, or nothing
         const tag = /^<\/?([A-Za-z][A-Za-z0-9-]*)/.exec(html.trim())
-        dom.dataset.tag = /^<!--/.test(html.trim()) ? 'comment' : tag ? tag[1].toLowerCase() : ''
+        const comment = commentText(html)
+        dom.dataset.tag = comment != null ? 'comment' : tag ? tag[1].toLowerCase() : ''
+        dom.title = comment != null ? t('Commento: {text}', { text: comment }) : 'HTML: ' + html
       }
     }
     render()

@@ -530,6 +530,11 @@ export class SourceEditor {
         return this.insertText('$' + arg.latex.trim() + '$')
       case 'insertText':
         return this.insertText(arg)
+      case 'comment': {
+        // an HTML comment after the selection, with the cursor inside it
+        const at = view.state.selection.main.to
+        return this.dispatch({ changes: { from: at, insert: '<!--  -->' }, selection: { anchor: at + 5 } })
+      }
       case 'clearFormatting': {
         const r = view.state.selection.main
         if (r.empty) return false

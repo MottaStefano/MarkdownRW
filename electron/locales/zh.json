@@ -106,7 +106,7 @@
   "documento": "document",
   "Nota {label}": "脚注 {label}",
   "Scrivi qui…": "在此输入…",
-  "Commento": "注释",
+  "Commento": "批注",
   "Interruzione di pagina": "分页符",
   "Nota a piè di pagina": "脚注",
   "Intestazione YAML (front matter)": "YAML 头信息（front matter）",
@@ -606,5 +606,14 @@
   "Errore: {message}": "错误：{message}",
   "Software libero con licenza MIT.": "采用 MIT 许可证的自由软件。",
   "elkjs (disposizione ELK dei diagrammi)": "elkjs（图表 ELK 布局）",
-  "L'elenco completo, con il testo delle licenze, è nel file THIRD_PARTY_NOTICES.md nella cartella del programma.": "完整列表及许可证文本见程序文件夹中的 THIRD_PARTY_NOTICES.md 文件。"
+  "L'elenco completo, con il testo delle licenze, è nel file THIRD_PARTY_NOTICES.md nella cartella del programma.": "完整列表及许可证文本见程序文件夹中的 THIRD_PARTY_NOTICES.md 文件。",
+  "Commenti a margine": "在页边显示批注",
+  "Commenti nel testo": "在正文中显示批注",
+  "Commenti": "批注",
+  "Qui non si può aggiungere un commento.": "此处无法添加批注。",
+  "Modifica commento": "编辑批注",
+  "Elimina commento": "删除批注",
+  "Scrivi un commento…": "输入批注…",
+  "Commento: {text}": "批注：{text}",
+  "Nuovo commento": "新建批注"
 }
